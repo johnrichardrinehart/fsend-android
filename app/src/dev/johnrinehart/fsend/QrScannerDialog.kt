@@ -82,7 +82,7 @@ internal class QrScannerDialog(
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(pad, pad, pad, pad)
             addView(
-                UiComponents.boldLabel(
+                UiLayout.boldLabel(
                     activity,
                     palette,
                     activity.getString(R.string.scan_qr_title),
@@ -90,7 +90,7 @@ internal class QrScannerDialog(
                 )
             )
             addView(
-                UiComponents.bodyLabel(
+                UiLayout.bodyLabel(
                         activity,
                         palette,
                         activity.getString(R.string.scan_qr_subtitle),
@@ -104,7 +104,7 @@ internal class QrScannerDialog(
                 UiButtons.outlined(activity, palette, activity.getString(R.string.cancel_action)) {
                         dlg.dismiss()
                     }
-                    .apply { layoutParams = UiComponents.topGapParams(activity) }
+                    .apply { layoutParams = UiLayout.topGapParams(activity) }
             )
         }
     }

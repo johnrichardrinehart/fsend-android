@@ -30,6 +30,7 @@ private const val LUMA_BLACK: Byte = 0
 
 fun main() {
     testJsonCodec()
+    testCodeHyphenator()
     val fsendBin = System.getenv("FSEND_CLI_BIN")
     if (!fsendBin.isNullOrBlank()) {
         runCliInteropSuite(fsendBin)
@@ -68,6 +69,37 @@ private fun testJsonCodec() {
     assertEquals(1, offer.files.size)
     assertEquals("2.0 KiB", BridgeCodec.formatBytes(SAMPLE_KIB_BYTES))
     assertEquals("shared-file.bin", BridgeCodec.sanitizeFileName(".."))
+}
+
+private fun testCodeHyphenator() {
+    assertEquals(HyphenatedCode("abc", 3), CodeHyphenator.format("abc", 3))
+    assertEquals(HyphenatedCode("abc-d", 5), CodeHyphenator.format("abcd", 4))
+    assertEquals(HyphenatedCode("abc-defg", 8), CodeHyphenator.format("abcdefg", 7))
+    assertEquals(HyphenatedCode("abc-defg-h", 10), CodeHyphenator.format("abcdefgh", 8))
+    assertEquals(
+        HyphenatedCode("abc-defg-jkm", 12),
+        CodeHyphenator.format("ABCDEFGJKM", 10),
+    )
+    assertEquals(
+        HyphenatedCode("abc-defg-jkm", 12),
+        CodeHyphenator.format("abc defg jkm", 12),
+    )
+    // Backspacing the 4th char leaves "abc-" in Editable -> strips trailing hyphen cleanly.
+    assertEquals(HyphenatedCode("abc", 3), CodeHyphenator.format("abc-", 4))
+    // Backspacing across the hyphen in "xyz-|pqrs" deletes 'z' -> "xyp-qrs" with cursor after "xy".
+    assertEquals(
+        HyphenatedCode("xyp-qrs", 2),
+        CodeHyphenator.format("xyzpqrs", 3, deletedHyphenBeforeCursor = true),
+    )
+    // Typing "fsend:" character-by-character recovers cleanly into URI mode.
+    var typed = HyphenatedCode("", 0)
+    for (ch in "fsend:") {
+        val next = typed.text + ch
+        typed = CodeHyphenator.format(next, next.length)
+    }
+    assertEquals(HyphenatedCode("fsend:", 6), typed)
+    val uri = "fsend://recv?code=abc-defg-jkm&server=fsend.johnrinehart.dev%3A443"
+    assertEquals(HyphenatedCode(uri, uri.length), CodeHyphenator.format(uri, uri.length))
 }
 
 private fun stampQrCell(luma: ByteArray, dim: Int, gx: Int, gy: Int) {
@@ -342,7 +374,7 @@ private fun verifyCliTextToJniReceive(
 ) {
     val dstDir = File(workDir, "jni-text-recv").apply { mkdirs() }
     val cliHome = File(workDir, "cli-home-3").apply { mkdirs() }
-    val expectedText = "post-quantum wormhole greeting from fsend CLI"
+    val expectedText = "post-quantum encrypted greeting from fsend CLI"
     val proc =
         startAuthedCli(
             fsendBin,

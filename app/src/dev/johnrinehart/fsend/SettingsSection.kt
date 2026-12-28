@@ -8,14 +8,14 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
-import android.widget.TextView
 
 internal class SettingsSection(
     private val activity: Activity,
     private val palette: ThemePalette,
     private val dispatch: (UiAction) -> Unit,
 ) {
-    lateinit var authStatusBadge: TextView
+    private lateinit var authBadgePill: DotStatusPill
+    private lateinit var serverPasswordWell: InputWell
     lateinit var serverInput: EditText
     lateinit var serverPasswordInput: EditText
     lateinit var revealPasswordBtn: Button
@@ -26,9 +26,9 @@ internal class SettingsSection(
     fun build(versionLabel: String): LinearLayout =
         LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(buildRelayAuthCard(), UiComponents.cardMarginParams(activity))
-            addView(buildDefaultsCard(), UiComponents.cardMarginParams(activity))
-            addView(buildAboutCard(versionLabel), UiComponents.cardMarginParams(activity))
+            addView(buildRelayAuthCard(), UiLayout.cardMarginParams(activity))
+            addView(buildDefaultsCard(), UiLayout.cardMarginParams(activity))
+            addView(buildAboutCard(versionLabel), UiLayout.cardMarginParams(activity))
         }
 
     fun syncFromStore() {
@@ -40,24 +40,25 @@ internal class SettingsSection(
         autoAcceptSwitch.isChecked = AppPrefs.loadAutoAccept(activity)
         localOnlySwitch.isChecked = AppPrefs.loadLocalOnly(activity)
 
-        authStatusBadge.text =
+        val label =
             activity.getString(
                 if (savedPw) R.string.auth_badge_saved else R.string.auth_badge_unset
             )
-        authStatusBadge.setTextColor(if (savedPw) palette.okFg else palette.warnFg)
-        authStatusBadge.background =
-            UiComponents.roundedBg(
-                activity,
-                if (savedPw) palette.okBg else palette.warnBg,
-                BADGE_RADIUS_DP,
-            )
-        val hpad = UiComponents.dp(activity, BADGE_HPAD_DP)
-        val vpad = UiComponents.dp(activity, BADGE_VPAD_DP)
-        authStatusBadge.setPadding(hpad, vpad, hpad, vpad)
-        serverPasswordInput.hint =
+        authBadgePill.applyAppearance(
+            activity,
+            DotPillAppearance(
+                text = label,
+                textColor = if (savedPw) palette.okFg else palette.warnFg,
+                bgColor = if (savedPw) palette.okBg else palette.warnBg,
+                borderColor = if (savedPw) palette.okDot else palette.outlineStrong,
+                dotColor = if (savedPw) palette.okDot else palette.warnDot,
+            ),
+        )
+        serverPasswordWell.setPlaceholder(
             activity.getString(
                 if (savedPw) R.string.server_password_saved_hint else R.string.server_password_hint
             )
+        )
     }
 
     private fun buildRelayAuthCard(): LinearLayout =
@@ -68,7 +69,7 @@ internal class SettingsSection(
                     gravity = Gravity.CENTER_VERTICAL
                     addView(VectorIconView(activity, Glyph.SHIELD, palette.primary))
                     addView(
-                        UiComponents.boldLabel(
+                        UiLayout.boldLabel(
                                 activity,
                                 palette,
                                 activity.getString(R.string.settings_relay_title),
@@ -79,29 +80,33 @@ internal class SettingsSection(
                 }
             addView(headerRow)
             addView(
-                UiComponents.bodyLabel(
+                UiLayout.bodyLabel(
                         activity,
                         palette,
                         activity.getString(R.string.settings_relay_desc),
                         BODY_SP,
                         muted = true,
                     )
-                    .apply { layoutParams = UiComponents.topGapParams(activity, SMALL_GAP_DP) }
+                    .apply { layoutParams = UiLayout.topGapParams(activity, SMALL_GAP_DP) }
             )
-            authStatusBadge =
-                UiComponents.boldLabel(activity, palette, "", CAPTION_SP).apply {
-                    layoutParams = UiComponents.topGapParams(activity)
-                }
-            addView(authStatusBadge)
-            serverInput =
-                UiComponents.filledInput(
-                        activity,
-                        palette,
-                        activity.getString(R.string.server_hint),
-                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                    )
-                    .apply { layoutParams = UiComponents.topGapParams(activity) }
-            addView(serverInput)
+            authBadgePill = UiButtons.dotStatusPill(activity, palette) {}
+            authBadgePill.root.isClickable = false
+            authBadgePill.root.isFocusable = false
+            authBadgePill.root.layoutParams = UiLayout.topGapParams(activity)
+            addView(authBadgePill.root)
+
+            val serverWell =
+                UiInputs.createWell(
+                    activity,
+                    palette,
+                    InputSpec(
+                        placeholder = activity.getString(R.string.server_hint),
+                        inputBits = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                    ),
+                )
+            serverInput = serverWell.editText
+            serverWell.root.layoutParams = UiLayout.topGapParams(activity)
+            addView(serverWell.root)
             addView(buildPasswordInputRow())
             addView(buildAuthButtonsRow())
         }
@@ -110,15 +115,20 @@ internal class SettingsSection(
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = UiComponents.topGapParams(activity)
-            serverPasswordInput =
-                UiComponents.filledInput(
+            layoutParams = UiLayout.topGapParams(activity)
+            serverPasswordWell =
+                UiInputs.createWell(
                     activity,
                     palette,
-                    activity.getString(R.string.server_password_hint),
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                    InputSpec(
+                        placeholder = activity.getString(R.string.server_password_hint),
+                        inputBits =
+                            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                        leadingGlyph = Glyph.LOCK,
+                    ),
                 )
-            addView(serverPasswordInput, UiComponents.weightedRowParams(activity, endGap = true))
+            serverPasswordInput = serverPasswordWell.editText
+            addView(serverPasswordWell.root, UiLayout.weightedRowParams(activity, endGap = true))
             revealPasswordBtn =
                 UiButtons.outlined(activity, palette, activity.getString(R.string.show_action)) {
                     togglePasswordVisibility()
@@ -129,7 +139,7 @@ internal class SettingsSection(
     private fun buildAuthButtonsRow(): LinearLayout =
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = UiComponents.topGapParams(activity)
+            layoutParams = UiLayout.topGapParams(activity)
             addView(
                 UiButtons.primary(
                     activity,
@@ -141,7 +151,7 @@ internal class SettingsSection(
                     serverPasswordInput.setText("")
                     dispatch(UiAction.SaveServerConfig(srv, pw))
                 },
-                UiComponents.weightedRowParams(activity, endGap = true),
+                UiLayout.weightedRowParams(activity, endGap = true),
             )
             addView(
                 UiButtons.outlined(
@@ -158,7 +168,7 @@ internal class SettingsSection(
     private fun buildDefaultsCard(): LinearLayout =
         UiComponents.surfaceCard(activity, palette).apply {
             addView(
-                UiComponents.boldLabel(
+                UiLayout.boldLabel(
                     activity,
                     palette,
                     activity.getString(R.string.settings_defaults_title),
@@ -170,7 +180,7 @@ internal class SettingsSection(
                     text = activity.getString(R.string.auto_accept)
                     setTextColor(palette.textPrimary)
                     textSize = SWITCH_SP
-                    layoutParams = UiComponents.topGapParams(activity)
+                    layoutParams = UiLayout.topGapParams(activity)
                     setOnCheckedChangeListener { _, checked ->
                         AppPrefs.saveAutoAccept(activity, checked)
                     }
@@ -182,7 +192,7 @@ internal class SettingsSection(
                     text = activity.getString(R.string.local_only)
                     setTextColor(palette.textPrimary)
                     textSize = SWITCH_SP
-                    layoutParams = UiComponents.topGapParams(activity)
+                    layoutParams = UiLayout.topGapParams(activity)
                     setOnCheckedChangeListener { _, checked ->
                         AppPrefs.saveLocalOnly(activity, checked)
                         dispatch(UiAction.PreferencesChanged)
@@ -194,7 +204,7 @@ internal class SettingsSection(
     private fun buildAboutCard(versionLabel: String): LinearLayout =
         UiComponents.surfaceCard(activity, palette).apply {
             addView(
-                UiComponents.boldLabel(
+                UiLayout.boldLabel(
                     activity,
                     palette,
                     activity.getString(R.string.settings_about_title),
@@ -202,14 +212,14 @@ internal class SettingsSection(
                 )
             )
             addView(
-                UiComponents.bodyLabel(
+                UiLayout.bodyLabel(
                         activity,
                         palette,
                         "$versionLabel · CPaceOQUAKE + ML-KEM · BLAKE3",
                         CAPTION_SP,
                         muted = true,
                     )
-                    .apply { layoutParams = UiComponents.topGapParams(activity, SMALL_GAP_DP) }
+                    .apply { layoutParams = UiLayout.topGapParams(activity, SMALL_GAP_DP) }
             )
         }
 
@@ -230,12 +240,9 @@ internal class SettingsSection(
 
     companion object {
         private const val SECTION_TITLE_SP = 17f
-        private const val SWITCH_SP = 14.5f
-        private const val BODY_SP = 13.5f
+        private const val SWITCH_SP = 14f
+        private const val BODY_SP = 13f
         private const val CAPTION_SP = 12.5f
-        private const val BADGE_RADIUS_DP = 12f
-        private const val BADGE_HPAD_DP = 12
-        private const val BADGE_VPAD_DP = 6
         private const val GAP_DP = 10
         private const val SMALL_GAP_DP = 6
     }

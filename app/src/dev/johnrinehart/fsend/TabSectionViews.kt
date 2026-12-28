@@ -14,6 +14,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.johnrinehart.fsend.core.CodeHyphenator
 import dev.johnrinehart.fsend.core.OfferSummary
 
 internal class SendTabViews(
@@ -25,9 +26,9 @@ internal class SendTabViews(
     lateinit var sendTextInput: EditText
     lateinit var sendPasswordInput: EditText
     lateinit var sendPrimaryBtn: Button
+    private lateinit var dropzoneTile: LinearLayout
+    private lateinit var stagedControlsRow: LinearLayout
     private lateinit var stagedFilesBox: LinearLayout
-    private lateinit var pickFilesBtn: Button
-    private lateinit var clearFilesBtn: Button
     private lateinit var codeCard: LinearLayout
     private lateinit var qrImageView: ImageView
     private lateinit var shareCodeView: TextView
@@ -39,9 +40,9 @@ internal class SendTabViews(
                 orientation = LinearLayout.VERTICAL
                 codeCard =
                     buildQrCodeHeroCard().also {
-                        addView(it, UiComponents.cardMarginParams(activity))
+                        addView(it, UiLayout.cardMarginParams(activity))
                     }
-                addView(buildComposerCard(), UiComponents.cardMarginParams(activity))
+                addView(buildComposerCard(), UiLayout.cardMarginParams(activity))
             }
         updateSelectedFiles(emptyList())
         return root
@@ -49,25 +50,14 @@ internal class SendTabViews(
 
     fun updateSelectedFiles(items: List<TransferFileItem>) {
         stagedFilesBox.removeAllViews()
-        clearFilesBtn.visibility = if (items.isNotEmpty()) View.VISIBLE else View.GONE
-        pickFilesBtn.layoutParams =
-            UiComponents.weightedRowParams(activity, endGap = items.isNotEmpty())
-        if (items.isEmpty()) {
-            stagedFilesBox.addView(
-                UiComponents.bodyLabel(
-                    activity,
-                    palette,
-                    activity.getString(R.string.no_files_selected),
-                    CAPTION_SP,
-                    muted = true,
-                )
-            )
-            return
-        }
+        val hasFiles = items.isNotEmpty()
+        dropzoneTile.visibility = if (hasFiles) View.GONE else View.VISIBLE
+        stagedControlsRow.visibility = if (hasFiles) View.VISIBLE else View.GONE
+        stagedFilesBox.visibility = if (hasFiles) View.VISIBLE else View.GONE
         for (item in items) {
             val row =
                 UiButtons.buildFileRow(activity, palette, item) { dispatch(UiAction.OpenFile(it)) }
-            stagedFilesBox.addView(row, UiComponents.topGapParams(activity, SMALL_GAP_DP))
+            stagedFilesBox.addView(row, UiLayout.topGapParams(activity, SMALL_GAP_DP))
         }
     }
 
@@ -92,65 +82,88 @@ internal class SendTabViews(
 
     private fun buildComposerCard(): LinearLayout =
         UiComponents.surfaceCard(activity, palette).apply {
-            addView(
-                UiComponents.boldLabel(
+            dropzoneTile =
+                UiComponents.heroActionTile(
                     activity,
                     palette,
-                    activity.getString(R.string.send_card_title),
-                    CARD_TITLE_SP,
-                )
-            )
-            addView(buildFilePickerRow())
+                    HeroTileSpec(
+                        glyph = Glyph.UPLOAD_DOC,
+                        title = activity.getString(R.string.dropzone_title),
+                        subtitle = activity.getString(R.string.dropzone_subtitle),
+                    ),
+                ) {
+                    dispatch(UiAction.PickFiles)
+                }
+            addView(dropzoneTile)
+            stagedControlsRow = buildStagedControlsRow().also(::addView)
             stagedFilesBox =
                 LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    layoutParams = UiComponents.topGapParams(activity, SMALL_GAP_DP)
+                    layoutParams = UiLayout.topGapParams(activity, SMALL_GAP_DP)
                 }
             addView(stagedFilesBox)
-            sendTextInput =
-                UiComponents.filledInput(
-                        activity,
-                        palette,
-                        activity.getString(R.string.text_hint),
-                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-                    )
-                    .apply {
-                        minLines = MIN_TEXT_LINES
-                        layoutParams = UiComponents.topGapParams(activity)
-                    }
-            addView(sendTextInput)
-            sendPasswordInput =
-                UiComponents.filledInput(
-                        activity,
-                        palette,
-                        activity.getString(R.string.password_hint),
-                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-                    )
-                    .apply { layoutParams = UiComponents.topGapParams(activity) }
-            addView(sendPasswordInput)
+            addView(
+                UiComponents.sectionDivider(
+                    activity,
+                    palette,
+                    activity.getString(R.string.divider_or_text),
+                )
+            )
+            addComposerInputs(this)
             sendPrimaryBtn =
                 UiButtons.primary(activity, palette, activity.getString(R.string.start_send)) {
                         dispatch(UiAction.PrimarySend)
                     }
-                    .apply { layoutParams = UiComponents.topGapParams(activity, ACTION_GAP_DP) }
+                    .apply { layoutParams = UiLayout.topGapParams(activity, ACTION_GAP_DP) }
             addView(sendPrimaryBtn)
         }
 
-    private fun buildFilePickerRow(): LinearLayout =
+    private fun addComposerInputs(card: LinearLayout) {
+        val textWell =
+            UiInputs.createWell(
+                activity,
+                palette,
+                InputSpec(
+                    placeholder = activity.getString(R.string.text_hint),
+                    inputBits = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+                    multiline = true,
+                    minLines = MIN_TEXT_LINES,
+                ),
+            )
+        sendTextInput = textWell.editText
+        textWell.root.layoutParams = UiLayout.topGapParams(activity, GAP_DP)
+        card.addView(textWell.root)
+
+        val pwWell =
+            UiInputs.createWell(
+                activity,
+                palette,
+                InputSpec(
+                    placeholder = activity.getString(R.string.password_hint),
+                    inputBits = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                    leadingGlyph = Glyph.LOCK,
+                ),
+            )
+        sendPasswordInput = pwWell.editText
+        pwWell.root.layoutParams = UiLayout.topGapParams(activity)
+        card.addView(pwWell.root)
+    }
+
+    private fun buildStagedControlsRow(): LinearLayout =
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = UiComponents.topGapParams(activity)
-            pickFilesBtn =
-                UiButtons.tonal(activity, palette, activity.getString(R.string.pick_files)) {
+            visibility = View.GONE
+            addView(
+                UiButtons.tonal(activity, palette, activity.getString(R.string.pick_more_files)) {
                     dispatch(UiAction.PickFiles)
-                }
-            addView(pickFilesBtn, UiComponents.weightedRowParams(activity, endGap = false))
-            clearFilesBtn =
+                },
+                UiLayout.weightedRowParams(activity, endGap = true),
+            )
+            addView(
                 UiButtons.outlined(activity, palette, activity.getString(R.string.clear_files)) {
-                        dispatch(UiAction.ClearFiles)
-                    }
-                    .apply { visibility = View.GONE }
-            addView(clearFilesBtn)
+                    dispatch(UiAction.ClearFiles)
+                }
+            )
         }
 
     private fun buildQrCodeHeroCard(): LinearLayout =
@@ -158,14 +171,14 @@ internal class SendTabViews(
             visibility = View.GONE
             gravity = Gravity.CENTER_HORIZONTAL
             addView(
-                UiComponents.boldLabel(
+                UiLayout.boldLabel(
                     activity,
                     palette,
                     activity.getString(R.string.ready_to_pair_title),
                     CARD_TITLE_SP,
                 )
             )
-            val qrPad = UiComponents.dp(activity, SMALL_GAP_DP)
+            val qrPad = UiComponents.dp(activity, GAP_DP)
             qrImageView =
                 ImageView(activity).apply {
                     background = UiComponents.roundedBg(activity, Color.WHITE, QR_RADIUS_DP)
@@ -180,7 +193,7 @@ internal class SendTabViews(
                 }
             addView(qrImageView)
             addView(
-                UiComponents.bodyLabel(
+                UiLayout.bodyLabel(
                         activity,
                         palette,
                         activity.getString(R.string.qr_tap_enlarge),
@@ -194,11 +207,18 @@ internal class SendTabViews(
         }
 
     private fun buildShareCodePill(): TextView =
-        UiComponents.boldLabel(activity, palette, "", CODE_SP).apply {
+        UiLayout.boldLabel(activity, palette, "", CODE_SP).apply {
             typeface = Typeface.MONOSPACE
+            letterSpacing = CODE_TRACKING
             gravity = Gravity.CENTER
             setTextIsSelectable(true)
-            background = UiComponents.roundedBg(activity, palette.surfaceHigh, CODE_PILL_RADIUS_DP)
+            background =
+                UiComponents.roundedBg(
+                    activity,
+                    palette.inputWell,
+                    CODE_PILL_RADIUS_DP,
+                    palette.outlineStrong,
+                )
             val hpad = UiComponents.dp(activity, CODE_HPAD_DP)
             val vpad = UiComponents.dp(activity, GAP_DP)
             setPadding(hpad, vpad, hpad, vpad)
@@ -207,33 +227,34 @@ internal class SendTabViews(
     private fun buildCodeActionsRow(): LinearLayout =
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = UiComponents.topGapParams(activity)
+            layoutParams = UiLayout.topGapParams(activity)
             addView(
                 UiButtons.tonal(activity, palette, activity.getString(R.string.copy_code)) {
                     dispatch(UiAction.CopyText("fsend code", shareCodeView.text.toString()))
                 },
-                UiComponents.weightedRowParams(activity, endGap = true),
+                UiLayout.weightedRowParams(activity, endGap = true),
             )
             addView(
                 UiButtons.outlined(activity, palette, activity.getString(R.string.share_code)) {
                     dispatch(UiAction.ShareCode(shareCodeView.text.toString()))
                 },
-                UiComponents.weightedRowParams(activity),
+                UiLayout.weightedRowParams(activity),
             )
         }
 
     companion object {
         private const val CARD_TITLE_SP = 17f
         private const val CODE_SP = 22f
+        private const val CODE_TRACKING = 0.04f
         private const val CAPTION_SP = 12.5f
-        private const val QR_PREVIEW_DP = 210
+        private const val QR_PREVIEW_DP = 216
         private const val QR_RADIUS_DP = 18f
         private const val CODE_PILL_RADIUS_DP = 14f
-        private const val CODE_HPAD_DP = 18
+        private const val CODE_HPAD_DP = 20
         private const val GAP_DP = 10
         private const val SMALL_GAP_DP = 6
-        private const val ACTION_GAP_DP = 14
-        private const val MIN_TEXT_LINES = 2
+        private const val ACTION_GAP_DP = 16
+        private const val MIN_TEXT_LINES = 3
     }
 }
 
@@ -256,9 +277,9 @@ internal class ReceiveTabViews(
                 orientation = LinearLayout.VERTICAL
                 offerCard =
                     buildOfferConsentCard().also {
-                        addView(it, UiComponents.cardMarginParams(activity))
+                        addView(it, UiLayout.cardMarginParams(activity))
                     }
-                addView(buildReceiveCard(), UiComponents.cardMarginParams(activity))
+                addView(buildReceiveCard(), UiLayout.cardMarginParams(activity))
             }
         return root
     }
@@ -281,39 +302,51 @@ internal class ReceiveTabViews(
     private fun buildReceiveCard(): LinearLayout =
         UiComponents.surfaceCard(activity, palette).apply {
             addView(
-                UiComponents.boldLabel(
+                UiComponents.heroActionTile(
                     activity,
                     palette,
-                    activity.getString(R.string.recv_card_title),
-                    CARD_TITLE_SP,
-                )
+                    HeroTileSpec(
+                        glyph = Glyph.QR,
+                        title = activity.getString(R.string.scan_qr_button),
+                        subtitle = activity.getString(R.string.scan_qr_hero_sub),
+                    ),
+                ) {
+                    dispatch(UiAction.OpenQrScanner)
+                }
             )
             addView(
-                UiButtons.tonal(activity, palette, activity.getString(R.string.scan_qr_button)) {
-                        dispatch(UiAction.OpenQrScanner)
-                    }
-                    .apply { layoutParams = UiComponents.topGapParams(activity) }
+                UiComponents.sectionDivider(
+                    activity,
+                    palette,
+                    activity.getString(R.string.divider_or_code),
+                )
             )
-            addView(buildCodeEntryRow())
             codeValidLabel =
-                UiComponents.bodyLabel(activity, palette, "", CAPTION_SP, muted = true).apply {
-                    layoutParams = UiComponents.topGapParams(activity, SMALL_GAP_DP)
+                UiLayout.bodyLabel(activity, palette, "", CAPTION_SP, muted = true).apply {
+                    visibility = View.GONE
+                    layoutParams = UiLayout.topGapParams(activity, SMALL_GAP_DP)
                 }
+            addView(buildCodeEntryRow())
             addView(codeValidLabel)
-            recvPasswordInput =
-                UiComponents.filledInput(
-                        activity,
-                        palette,
-                        activity.getString(R.string.password_hint),
-                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-                    )
-                    .apply { layoutParams = UiComponents.topGapParams(activity) }
-            addView(recvPasswordInput)
+            val pwWell =
+                UiInputs.createWell(
+                    activity,
+                    palette,
+                    InputSpec(
+                        placeholder = activity.getString(R.string.password_hint),
+                        inputBits =
+                            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                        leadingGlyph = Glyph.LOCK,
+                    ),
+                )
+            recvPasswordInput = pwWell.editText
+            pwWell.root.layoutParams = UiLayout.topGapParams(activity)
+            addView(pwWell.root)
             recvPrimaryBtn =
                 UiButtons.primary(activity, palette, activity.getString(R.string.start_receive)) {
                         dispatch(UiAction.PrimaryReceive)
                     }
-                    .apply { layoutParams = UiComponents.topGapParams(activity, ACTION_GAP_DP) }
+                    .apply { layoutParams = UiLayout.topGapParams(activity, ACTION_GAP_DP) }
             addView(recvPrimaryBtn)
         }
 
@@ -321,9 +354,10 @@ internal class ReceiveTabViews(
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = UiComponents.topGapParams(activity)
-            recvCodeInput = buildCodeInput()
-            addView(recvCodeInput, UiComponents.weightedRowParams(activity, endGap = true))
+            layoutParams = UiLayout.topGapParams(activity, GAP_DP)
+            val codeWell = buildAutoHyphenatingCodeWell()
+            recvCodeInput = codeWell.editText
+            addView(codeWell.root, UiLayout.weightedRowParams(activity, endGap = true))
             addView(
                 UiButtons.outlined(activity, palette, activity.getString(R.string.paste_code)) {
                     dispatch(UiAction.PasteCode)
@@ -331,66 +365,110 @@ internal class ReceiveTabViews(
             )
         }
 
-    private fun buildCodeInput(): EditText =
-        UiComponents.filledInput(
+    private fun buildAutoHyphenatingCodeWell(): InputWell {
+        val well =
+            UiInputs.createWell(
                 activity,
                 palette,
-                activity.getString(R.string.code_hint),
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                InputSpec(
+                    placeholder = activity.getString(R.string.code_hint),
+                    inputBits =
+                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    textSp = InputSpec.CODE_INPUT_SP,
+                    typeface = Typeface.MONOSPACE,
+                    tracking = CODE_TRACKING,
+                ),
             )
-            .apply {
-                textSize = CODE_INPUT_SP
-                typeface = Typeface.MONOSPACE
-                addTextChangedListener(
-                    object : TextWatcher {
-                        override fun beforeTextChanged(
-                            s: CharSequence?,
-                            st: Int,
-                            c: Int,
-                            a: Int,
-                        ) = Unit
+        val edit = well.editText
+        edit.addTextChangedListener(
+            object : TextWatcher {
+                private var formatting = false
+                private var deletedHyphen = false
 
-                        override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) = Unit
-
-                        override fun afterTextChanged(s: Editable?) {
-                            val raw = s?.toString().orEmpty()
-                            codeValidLabel.text = SnapshotFormatter.codeValidationText(raw)
-                        }
+                override fun beforeTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int,
+                ) {
+                    if (!formatting) {
+                        deletedHyphen = count == 1 && after == 0 && s != null && s[start] == '-'
                     }
-                )
+                }
+
+                override fun onTextChanged(
+                    s: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int,
+                ) = Unit
+
+                override fun afterTextChanged(s: Editable?) {
+                    if (formatting || s == null) return
+                    val raw = s.toString()
+                    val res =
+                        CodeHyphenator.format(
+                            raw = raw,
+                            cursor = edit.selectionStart.coerceAtLeast(0),
+                            deletedHyphenBeforeCursor = deletedHyphen,
+                        )
+                    deletedHyphen = false
+                    if (res.text != raw) {
+                        formatting = true
+                        s.replace(0, s.length, res.text)
+                        edit.setSelection(res.cursor.coerceIn(0, s.length))
+                        formatting = false
+                    }
+                    updateValidationFeedback(s.toString())
+                }
             }
+        )
+        return well
+    }
+
+    private fun updateValidationFeedback(current: String) {
+        val msg = SnapshotFormatter.codeValidationText(current)
+        if (msg.isEmpty()) {
+            codeValidLabel.visibility = View.GONE
+            return
+        }
+        codeValidLabel.visibility = View.VISIBLE
+        codeValidLabel.text = msg
+        val valid = SnapshotFormatter.isValidCodeInput(current)
+        codeValidLabel.setTextColor(if (valid) palette.okFg else palette.textMuted)
+    }
 
     private fun buildOfferConsentCard(): LinearLayout =
         UiComponents.surfaceCard(activity, palette).apply {
             visibility = View.GONE
-            offerDetailView = UiComponents.boldLabel(activity, palette, "", BODY_SP).also(::addView)
+            offerDetailView = UiLayout.boldLabel(activity, palette, "", BODY_SP).also(::addView)
             val row =
                 LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    layoutParams = UiComponents.topGapParams(activity)
+                    layoutParams = UiLayout.topGapParams(activity)
                 }
             row.addView(
                 UiButtons.primary(activity, palette, activity.getString(R.string.accept_offer)) {
                     TransferController.answerOffer(true)
                 },
-                UiComponents.weightedRowParams(activity, endGap = true),
+                UiLayout.weightedRowParams(activity, endGap = true),
             )
             row.addView(
                 UiButtons.outlined(activity, palette, activity.getString(R.string.decline_offer)) {
                     TransferController.answerOffer(false)
                 },
-                UiComponents.weightedRowParams(activity),
+                UiLayout.weightedRowParams(activity),
             )
             addView(row)
         }
 
     companion object {
-        private const val CARD_TITLE_SP = 17f
         private const val BODY_SP = 14.5f
-        private const val CODE_INPUT_SP = 13.5f
-        private const val CAPTION_SP = 12.5f
+        private const val CODE_TRACKING = 0.04f
+        private const val CAPTION_SP = 12f
+        private const val GAP_DP = 10
         private const val SMALL_GAP_DP = 6
-        private const val ACTION_GAP_DP = 14
+        private const val ACTION_GAP_DP = 16
     }
 }
 
@@ -409,24 +487,30 @@ internal class BottomNavViews(
     private val slots = ArrayList<NavSlot>()
 
     fun build(): LinearLayout {
-        val vpad = UiComponents.dp(activity, NAV_VPAD_DP)
         slots.clear()
+        val vpad = UiComponents.dp(activity, NAV_VPAD_DP)
+        val row =
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, vpad, 0, vpad)
+                addView(
+                    createItem(AppTab.SEND, Glyph.SEND, R.string.tab_send),
+                    UiLayout.weightedRowParams(activity),
+                )
+                addView(
+                    createItem(AppTab.RECEIVE, Glyph.RECEIVE, R.string.tab_receive),
+                    UiLayout.weightedRowParams(activity),
+                )
+                addView(
+                    createItem(AppTab.SETTINGS, Glyph.SETTINGS, R.string.tab_settings),
+                    UiLayout.weightedRowParams(activity),
+                )
+            }
         return LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(palette.surface)
-            setPadding(0, vpad, 0, vpad)
-            addView(
-                createItem(AppTab.SEND, Glyph.SEND, R.string.tab_send),
-                UiComponents.weightedRowParams(activity),
-            )
-            addView(
-                createItem(AppTab.RECEIVE, Glyph.RECEIVE, R.string.tab_receive),
-                UiComponents.weightedRowParams(activity),
-            )
-            addView(
-                createItem(AppTab.SETTINGS, Glyph.SETTINGS, R.string.tab_settings),
-                UiComponents.weightedRowParams(activity),
-            )
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(palette.navBg)
+            addView(UiComponents.hairlineView(activity, palette.hairline))
+            addView(row)
         }
     }
 
@@ -435,11 +519,16 @@ internal class BottomNavViews(
             val selected = slot.tab == activeTab
             slot.pill.background =
                 if (selected) {
-                    UiComponents.roundedBg(activity, palette.tonal, NAV_PILL_RADIUS_DP)
+                    UiComponents.roundedBg(
+                        activity,
+                        palette.navPill,
+                        NAV_PILL_RADIUS_DP,
+                        palette.navPillBorder,
+                    )
                 } else {
                     null
                 }
-            slot.icon.setTint(if (selected) palette.onTonal else palette.textMuted)
+            slot.icon.setTint(if (selected) palette.onPrimary else palette.textMuted)
             slot.label.setTextColor(if (selected) palette.textPrimary else palette.textMuted)
         }
     }
@@ -455,8 +544,10 @@ internal class BottomNavViews(
                 addView(icon)
             }
         val label =
-            UiComponents.boldLabel(activity, palette, activity.getString(titleRes), NAV_TEXT_SP)
-                .apply { gravity = Gravity.CENTER }
+            UiLayout.boldLabel(activity, palette, activity.getString(titleRes), NAV_TEXT_SP).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, UiComponents.dp(activity, LABEL_TOP_DP), 0, 0)
+            }
         slots.add(NavSlot(tab, pill, icon, label))
         return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -482,9 +573,10 @@ internal class BottomNavViews(
     }
 
     companion object {
-        const val NAV_VPAD_DP = 8
-        private const val NAV_PILL_HPAD_DP = 20
-        private const val NAV_PILL_VPAD_DP = 5
+        const val NAV_VPAD_DP = 10
+        private const val NAV_PILL_HPAD_DP = 22
+        private const val NAV_PILL_VPAD_DP = 6
+        private const val LABEL_TOP_DP = 4
         private const val NAV_PILL_RADIUS_DP = 999f
         private const val NAV_TEXT_SP = 12f
     }

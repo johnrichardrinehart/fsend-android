@@ -27,7 +27,7 @@ internal class MainViews(
     val settingsSection = SettingsSection(activity, palette, dispatch)
     private val bottomNav = BottomNavViews(activity, palette, dispatch)
 
-    private lateinit var serverChip: TextView
+    private lateinit var serverChipPill: DotStatusPill
     private lateinit var settingsContainer: LinearLayout
     private lateinit var statusCard: LinearLayout
     private lateinit var statusTitleView: TextView
@@ -40,31 +40,38 @@ internal class MainViews(
 
     fun buildRoot(versionLabel: String): View {
         val pad = UiComponents.dp(activity, PAGE_PAD_DP)
-        val contentCol =
+        val bodyCol =
             LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(pad, pad, pad, pad)
-                addView(buildTopHeader())
                 addView(sendTab.build())
                 addView(receiveTab.build())
                 statusCard =
                     buildStatusAndResultsCard().also {
-                        addView(it, UiComponents.cardMarginParams(activity))
+                        addView(it, UiLayout.cardMarginParams(activity))
                     }
                 settingsContainer = settingsSection.build(versionLabel).also(::addView)
+            }
+
+        val scrollContent =
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(buildTopHeader(pad))
+                addView(UiComponents.hairlineView(activity, palette.hairline))
+                addView(bodyCol)
             }
 
         val scroll =
             ScrollView(activity).apply {
                 isFillViewport = true
                 clipToPadding = false
-                addView(contentCol)
+                addView(scrollContent)
             }
         val bottomBar = bottomNav.build()
         val outer =
             LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(palette.bg)
+                background = AtmosphericBackdropDrawable(palette)
                 addView(
                     scroll,
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
@@ -91,23 +98,22 @@ internal class MainViews(
                 .removePrefix("https://")
                 .removePrefix("http://")
                 .substringBefore(':')
-        val (textVal, bg, fg) =
-            when {
-                localOnly ->
-                    Triple(
-                        activity.getString(R.string.chip_local_only),
-                        palette.tonal,
-                        palette.onTonal,
-                    )
-                hasPw -> Triple("$host · Key ✓", palette.okBg, palette.okFg)
-                else -> Triple("$host · Set Key", palette.warnBg, palette.warnFg)
+        val textVal =
+            if (localOnly) {
+                activity.getString(R.string.chip_local_only)
+            } else {
+                host
             }
-        serverChip.text = textVal
-        serverChip.setTextColor(fg)
-        serverChip.background = UiComponents.roundedBg(activity, bg, PILL_RADIUS_DP)
-        val hpad = UiComponents.dp(activity, GAP_DP)
-        val vpad = UiComponents.dp(activity, SMALL_GAP_DP)
-        serverChip.setPadding(hpad, vpad, hpad, vpad)
+        serverChipPill.applyAppearance(
+            activity,
+            DotPillAppearance(
+                text = textVal,
+                textColor = palette.warnFg,
+                bgColor = palette.surface,
+                borderColor = if (hasPw) palette.okDot else palette.outlineStrong,
+                dotColor = if (hasPw || localOnly) palette.okDot else palette.warnDot,
+            ),
+        )
     }
 
     fun render(snap: TransferSnapshot, activeTab: AppTab) {
@@ -146,10 +152,7 @@ internal class MainViews(
                         UiButtons.buildFileRow(activity, palette, item) {
                             dispatch(UiAction.OpenFile(it))
                         }
-                    completedFilesBox.addView(
-                        row,
-                        UiComponents.topGapParams(activity, SMALL_GAP_DP),
-                    )
+                    completedFilesBox.addView(row, UiLayout.topGapParams(activity, SMALL_GAP_DP))
                 }
             }
         }
@@ -160,14 +163,15 @@ internal class MainViews(
         copyTextBtn.visibility = if (snap.receivedText.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun buildTopHeader(): LinearLayout =
-        LinearLayout(activity).apply {
+    private fun buildTopHeader(hpad: Int): LinearLayout {
+        val vpad = UiComponents.dp(activity, HEADER_VPAD_DP)
+        return LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, UiComponents.dp(activity, HEADER_BOT_DP))
+            setPadding(hpad, vpad, hpad, vpad)
             val titleCol = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
             titleCol.addView(
-                UiComponents.boldLabel(
+                UiLayout.boldLabel(
                     activity,
                     palette,
                     activity.getString(R.string.app_name),
@@ -175,7 +179,7 @@ internal class MainViews(
                 )
             )
             titleCol.addView(
-                UiComponents.bodyLabel(
+                UiLayout.bodyLabel(
                     activity,
                     palette,
                     activity.getString(R.string.subtitle),
@@ -184,43 +188,44 @@ internal class MainViews(
                 )
             )
             addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            serverChip =
-                UiButtons.statusChip(activity, "", PillStyle(palette.tonal, palette.onTonal)) {
+            serverChipPill =
+                UiButtons.dotStatusPill(activity, palette) {
                     dispatch(UiAction.SelectTab(AppTab.SETTINGS))
                 }
-            addView(serverChip)
+            addView(serverChipPill.root)
         }
+    }
 
     private fun buildStatusAndResultsCard(): LinearLayout =
         UiComponents.surfaceCard(activity, palette).apply {
             visibility = View.GONE
             statusTitleView =
-                UiComponents.boldLabel(activity, palette, "", CARD_TITLE_SP).also(::addView)
+                UiLayout.boldLabel(activity, palette, "", CARD_TITLE_SP).also(::addView)
             statusMetaView =
-                UiComponents.bodyLabel(activity, palette, "", CAPTION_SP, muted = true).apply {
-                    layoutParams = UiComponents.topGapParams(activity, SMALL_GAP_DP)
+                UiLayout.bodyLabel(activity, palette, "", CAPTION_SP, muted = true).apply {
+                    layoutParams = UiLayout.topGapParams(activity, SMALL_GAP_DP)
                 }
             addView(statusMetaView)
             progressBar =
                 ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = PROGRESS_MAX
                     progressTintList = ColorStateList.valueOf(palette.primary)
-                    progressBackgroundTintList = ColorStateList.valueOf(palette.surfaceHigh)
+                    progressBackgroundTintList = ColorStateList.valueOf(palette.inputWell)
                     visibility = View.GONE
-                    layoutParams = UiComponents.topGapParams(activity)
+                    layoutParams = UiLayout.topGapParams(activity)
                 }
             addView(progressBar)
             completedFilesBox =
                 LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    layoutParams = UiComponents.topGapParams(activity, SMALL_GAP_DP)
+                    layoutParams = UiLayout.topGapParams(activity, SMALL_GAP_DP)
                 }
             addView(completedFilesBox)
             resultTextView =
-                UiComponents.bodyLabel(activity, palette, "", BODY_SP).apply {
+                UiLayout.bodyLabel(activity, palette, "", BODY_SP).apply {
                     typeface = Typeface.MONOSPACE
                     setTextIsSelectable(true)
-                    layoutParams = UiComponents.topGapParams(activity, SMALL_GAP_DP)
+                    layoutParams = UiLayout.topGapParams(activity, SMALL_GAP_DP)
                 }
             addView(resultTextView)
             copyTextBtn =
@@ -230,14 +235,13 @@ internal class MainViews(
                     }
                     .apply {
                         visibility = View.GONE
-                        layoutParams = UiComponents.topGapParams(activity)
+                        layoutParams = UiLayout.topGapParams(activity)
                     }
             addView(copyTextBtn)
         }
 
     private fun applyEdgeInsets(scroll: ScrollView, bottomBar: LinearLayout) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val baseVpad = UiComponents.dp(activity, BottomNavViews.NAV_VPAD_DP)
             scroll.setOnApplyWindowInsetsListener { v, insets ->
                 val sys =
                     insets.getInsets(
@@ -246,7 +250,7 @@ internal class MainViews(
                 val ime = insets.getInsets(WindowInsets.Type.ime())
                 v.setPadding(sys.left, sys.top, sys.right, 0)
                 val botInset = maxOf(sys.bottom, ime.bottom)
-                bottomBar.setPadding(sys.left, baseVpad, sys.right, baseVpad + botInset)
+                bottomBar.setPadding(sys.left, 0, sys.right, botInset)
                 insets
             }
         }
@@ -254,13 +258,11 @@ internal class MainViews(
 
     companion object {
         private const val PAGE_PAD_DP = 18
-        private const val HEADER_BOT_DP = 14
-        private const val GAP_DP = 10
+        private const val HEADER_VPAD_DP = 14
         private const val SMALL_GAP_DP = 6
-        private const val PILL_RADIUS_DP = 999f
-        private const val TITLE_SP = 26f
-        private const val CARD_TITLE_SP = 17f
-        private const val BODY_SP = 14.5f
+        private const val TITLE_SP = 24f
+        private const val CARD_TITLE_SP = 16.5f
+        private const val BODY_SP = 14f
         private const val CAPTION_SP = 12.5f
         private const val PROGRESS_MAX = 1000
     }
@@ -305,12 +307,14 @@ internal object SnapshotFormatter {
             else -> ""
         }
 
+    fun isValidCodeInput(raw: String): Boolean = QrCodec.parsePayload(raw.trim()) != null
+
     fun codeValidationText(raw: String): String {
         val trimmed = raw.trim()
         return when {
             trimmed.isEmpty() -> ""
-            QrCodec.parsePayload(trimmed) != null -> "Valid fsend share code"
-            else -> "Incomplete or invalid share code"
+            isValidCodeInput(trimmed) -> "Valid share code ✓"
+            else -> "Format: abc-defg-jkm (10 letters)"
         }
     }
 }

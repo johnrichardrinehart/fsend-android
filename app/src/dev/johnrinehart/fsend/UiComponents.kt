@@ -9,7 +9,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -17,6 +19,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -27,21 +30,113 @@ import dev.johnrinehart.fsend.core.nativeEncodeQr
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-internal data class PillStyle(val bg: Int, val fg: Int, val stroke: Int = 0)
+internal data class HeroTileSpec(
+    val glyph: Glyph,
+    val title: String,
+    val subtitle: String,
+)
+
+internal data class PillStyle(
+    val bgStart: Int,
+    val fg: Int,
+    val stroke: Int = 0,
+    val bgEnd: Int = bgStart,
+    val radiusDp: Float = DEFAULT_RADIUS_DP,
+    val vpadDp: Int = DEFAULT_VPAD_DP,
+    val textSp: Float = DEFAULT_TEXT_SP,
+) {
+    companion object {
+        const val DEFAULT_RADIUS_DP = 14f
+        const val CAPSULE_RADIUS_DP = 999f
+        const val DEFAULT_VPAD_DP = 12
+        const val CTA_VPAD_DP = 14
+        const val DEFAULT_TEXT_SP = 14f
+        const val CTA_TEXT_SP = 15.5f
+    }
+}
+
+internal data class DotPillAppearance(
+    val text: String,
+    val textColor: Int,
+    val bgColor: Int,
+    val borderColor: Int,
+    val dotColor: Int,
+)
+
+internal class DotStatusPill(
+    val root: LinearLayout,
+    private val dotView: View,
+    private val labelView: TextView,
+) {
+    fun applyAppearance(context: Context, spec: DotPillAppearance) {
+        labelView.text = spec.text
+        labelView.setTextColor(spec.textColor)
+        dotView.background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(spec.dotColor)
+            }
+        val pillStyle =
+            PillStyle(
+                bgStart = spec.bgColor,
+                fg = spec.textColor,
+                stroke = spec.borderColor,
+                radiusDp = PillStyle.CAPSULE_RADIUS_DP,
+            )
+        root.background = UiButtons.buildRippleBackground(context, pillStyle)
+    }
+}
+
+internal data class InputSpec(
+    val placeholder: String,
+    val inputBits: Int,
+    val leadingGlyph: Glyph? = null,
+    val multiline: Boolean = false,
+    val minLines: Int = 1,
+    val textSp: Float = DEFAULT_INPUT_SP,
+    val typeface: Typeface = Typeface.SANS_SERIF,
+    val tracking: Float = 0f,
+) {
+    companion object {
+        const val DEFAULT_INPUT_SP = 13.5f
+        const val CODE_INPUT_SP = 14.5f
+    }
+}
+
+internal class InputWell(
+    val root: LinearLayout,
+    val editText: EditText,
+    private val placeholderView: TextView,
+) {
+    fun setPlaceholder(value: String) {
+        placeholderView.text = value
+        placeholderView.isSelected = true
+        editText.contentDescription = value
+    }
+}
 
 internal object UiComponents {
-    private const val CARD_RADIUS_DP = 22f
-    private const val INPUT_RADIUS_DP = 16f
-    private const val CARD_PAD_DP = 18
-    private const val INPUT_HPAD_DP = 16
-    private const val INPUT_VPAD_DP = 13
-    private const val ROW_GAP_DP = 10
+    private const val CARD_RADIUS_DP = 24f
+    private const val TILE_RADIUS_DP = 18f
+    private const val CARD_PAD_DP = 20
+    private const val TILE_VPAD_DP = 22
+    private const val TILE_HPAD_DP = 16
+    private const val ROW_GAP_DP = 12
     private const val SMALL_GAP_DP = 6
-    private const val STROKE_PX = 2
-    private const val INPUT_TEXT_SP = 14f
+    private const val DIVIDER_GAP_DP = 16
+    private const val HALO_SIZE_DP = 66
+    private const val BADGE_SIZE_DP = 52
+    private const val BADGE_ICON_DP = 24
+    private const val DIVIDER_TEXT_SP = 11f
+    private const val DIVIDER_TRACKING = 0.11f
+    private const val TILE_TITLE_SP = 16f
+    private const val TILE_SUB_SP = 12.5f
+    private const val RIPPLE_ALPHA = 0x2EFFFFFF
 
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).roundToInt()
+
+    fun hairlinePx(context: Context): Int = max(1, dp(context, 1))
 
     fun roundedBg(
         context: Context,
@@ -54,9 +149,28 @@ internal object UiComponents {
             cornerRadius = radiusDp * context.resources.displayMetrics.density
             setColor(fillColor)
             if (strokeColor != 0) {
-                setStroke(STROKE_PX, strokeColor)
+                setStroke(hairlinePx(context), strokeColor)
             }
         }
+
+    fun gradientBg(
+        context: Context,
+        startColor: Int,
+        endColor: Int,
+        radiusDp: Float,
+        strokeColor: Int = 0,
+    ): GradientDrawable =
+        GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(startColor, endColor),
+            )
+            .apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusDp * context.resources.displayMetrics.density
+                if (strokeColor != 0) {
+                    setStroke(hairlinePx(context), strokeColor)
+                }
+            }
 
     fun surfaceCard(context: Context, palette: ThemePalette): LinearLayout {
         val pad = dp(context, CARD_PAD_DP)
@@ -67,24 +181,138 @@ internal object UiComponents {
         }
     }
 
+    fun hairlineView(context: Context, color: Int): View =
+        View(context).apply {
+            setBackgroundColor(color)
+            layoutParams =
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    hairlinePx(context),
+                )
+        }
+
+    fun sectionDivider(context: Context, palette: ThemePalette, labelText: String): LinearLayout {
+        val gap = dp(context, ROW_GAP_DP)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams =
+                UiLayout.topGapParams(context, DIVIDER_GAP_DP).apply {
+                    bottomMargin = dp(context, SMALL_GAP_DP)
+                }
+            addView(
+                View(context).apply { setBackgroundColor(palette.outline) },
+                LinearLayout.LayoutParams(0, hairlinePx(context), 1f),
+            )
+            addView(
+                UiLayout.boldLabel(context, palette, labelText, DIVIDER_TEXT_SP).apply {
+                    setTextColor(palette.textMuted)
+                    letterSpacing = DIVIDER_TRACKING
+                    setPadding(gap, 0, gap, 0)
+                }
+            )
+            addView(
+                View(context).apply { setBackgroundColor(palette.outline) },
+                LinearLayout.LayoutParams(0, hairlinePx(context), 1f),
+            )
+        }
+    }
+
+    fun heroActionTile(
+        context: Context,
+        palette: ThemePalette,
+        spec: HeroTileSpec,
+        onClick: () -> Unit,
+    ): LinearLayout {
+        val vpad = dp(context, TILE_VPAD_DP)
+        val hpad = dp(context, TILE_HPAD_DP)
+        val fill = roundedBg(context, palette.surfaceHigh, TILE_RADIUS_DP, palette.outlineStrong)
+        val mask = roundedBg(context, Color.WHITE, TILE_RADIUS_DP)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = RippleDrawable(ColorStateList.valueOf(RIPPLE_ALPHA), fill, mask)
+            setPadding(hpad, vpad, hpad, vpad)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            addView(buildGlowingIconBadge(context, palette, spec.glyph))
+            addView(
+                UiLayout.boldLabel(context, palette, spec.title, TILE_TITLE_SP).apply {
+                    gravity = Gravity.CENTER
+                    layoutParams = UiLayout.topGapParams(context, ROW_GAP_DP)
+                }
+            )
+            addView(
+                UiLayout.bodyLabel(context, palette, spec.subtitle, TILE_SUB_SP, muted = true)
+                    .apply {
+                        gravity = Gravity.CENTER
+                        layoutParams = UiLayout.topGapParams(context, SMALL_GAP_DP / 2)
+                    }
+            )
+        }
+    }
+
+    private fun buildGlowingIconBadge(
+        context: Context,
+        palette: ThemePalette,
+        glyph: Glyph,
+    ): FrameLayout {
+        val haloPx = dp(context, HALO_SIZE_DP)
+        val badgePx = dp(context, BADGE_SIZE_DP)
+        val haloBg =
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(palette.badgeHalo)
+            }
+        val innerBg =
+            GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(palette.primaryStart, palette.primaryEnd),
+                )
+                .apply { shape = GradientDrawable.OVAL }
+        val inner =
+            FrameLayout(context).apply {
+                background = innerBg
+                addView(
+                    VectorIconView(context, glyph, palette.onPrimary, BADGE_ICON_DP),
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER,
+                    ),
+                )
+            }
+        return FrameLayout(context).apply {
+            background = haloBg
+            layoutParams = LinearLayout.LayoutParams(haloPx, haloPx)
+            addView(inner, FrameLayout.LayoutParams(badgePx, badgePx, Gravity.CENTER))
+        }
+    }
+}
+
+internal object UiLayout {
+    private const val ROW_GAP_DP = 12
+    private const val SMALL_GAP_DP = 6
+
     fun cardMarginParams(context: Context): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
-            .apply { bottomMargin = dp(context, ROW_GAP_DP + SMALL_GAP_DP) }
+            .apply { bottomMargin = UiComponents.dp(context, ROW_GAP_DP + SMALL_GAP_DP) }
 
     fun topGapParams(context: Context, gapDp: Int = ROW_GAP_DP): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
-            .apply { topMargin = dp(context, gapDp) }
+            .apply { topMargin = UiComponents.dp(context, gapDp) }
 
     fun weightedRowParams(context: Context, endGap: Boolean = false): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             if (endGap) {
-                marginEnd = dp(context, ROW_GAP_DP)
+                marginEnd = UiComponents.dp(context, ROW_GAP_DP)
             }
         }
 
@@ -113,55 +341,202 @@ internal object UiComponents {
             textSize = sizeSp
             setTextColor(if (muted) palette.textMuted else palette.textPrimary)
         }
+}
 
-    fun filledInput(
+internal object UiInputs {
+    private const val INPUT_RADIUS_DP = 14f
+    private const val INPUT_HPAD_DP = 14
+    private const val INPUT_VPAD_DP = 12
+    private const val ICON_GAP_DP = 10
+    private const val LOCK_ICON_DP = 18
+    private const val PLACEHOLDER_SP = 12.5f
+    private const val MARQUEE_FOREVER = -1
+
+    fun createWell(context: Context, palette: ThemePalette, spec: InputSpec): InputWell {
+        val hpad = UiComponents.dp(context, INPUT_HPAD_DP)
+        val vpad = UiComponents.dp(context, INPUT_VPAD_DP)
+        val placeholder = buildPlaceholderView(context, palette, spec, vpad)
+        val edit = buildEditText(context, palette, spec, placeholder, vpad)
+        val iconView =
+            spec.leadingGlyph?.let { glyph ->
+                VectorIconView(context, glyph, palette.textMuted, LOCK_ICON_DP).apply {
+                    layoutParams =
+                        LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                            )
+                            .apply { marginEnd = UiComponents.dp(context, ICON_GAP_DP) }
+                }
+            }
+
+        val textStack = buildTextStack(context, spec.multiline, placeholder, edit)
+        val box =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = if (spec.multiline) Gravity.TOP else Gravity.CENTER_VERTICAL
+                background =
+                    UiComponents.roundedBg(
+                        context,
+                        palette.inputWell,
+                        INPUT_RADIUS_DP,
+                        palette.outline,
+                    )
+                setPadding(hpad, 0, hpad, 0)
+                if (iconView != null) addView(iconView)
+                addView(
+                    textStack,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+            }
+
+        edit.setOnFocusChangeListener { _, focused ->
+            val border = if (focused) palette.focusOutline else palette.outline
+            box.background =
+                UiComponents.roundedBg(context, palette.inputWell, INPUT_RADIUS_DP, border)
+            iconView?.setTint(if (focused) palette.primary else palette.textMuted)
+        }
+        return InputWell(box, edit, placeholder)
+    }
+
+    private fun buildTextStack(
+        context: Context,
+        multiline: Boolean,
+        placeholder: TextView,
+        edit: EditText,
+    ): FrameLayout =
+        FrameLayout(context).apply {
+            val grav = if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL
+            addView(
+                placeholder,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    grav,
+                ),
+            )
+            addView(
+                edit,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+
+    private fun buildPlaceholderView(
         context: Context,
         palette: ThemePalette,
-        hintText: String,
-        inputBits: Int,
-    ): EditText {
-        val hpad = dp(context, INPUT_HPAD_DP)
-        val vpad = dp(context, INPUT_VPAD_DP)
-        return EditText(context).apply {
-            hint = hintText
-            inputType = inputBits
-            textSize = INPUT_TEXT_SP
-            typeface = Typeface.SANS_SERIF
-            setTextColor(palette.textPrimary)
-            setHintTextColor(palette.textMuted)
-            background = roundedBg(context, palette.surfaceHigh, INPUT_RADIUS_DP, palette.outline)
-            setPadding(hpad, vpad, hpad, vpad)
+        spec: InputSpec,
+        vpad: Int,
+    ): TextView =
+        TextView(context).apply {
+            text = spec.placeholder
+            textSize = PLACEHOLDER_SP
+            typeface = spec.typeface
+            letterSpacing = spec.tracking
+            setTextColor(palette.textMuted)
+            setPadding(0, vpad, 0, vpad)
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (spec.multiline) {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            } else {
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.MARQUEE
+                marqueeRepeatLimit = MARQUEE_FOREVER
+                isSelected = true
+            }
         }
-    }
+
+    private fun buildEditText(
+        context: Context,
+        palette: ThemePalette,
+        spec: InputSpec,
+        placeholder: TextView,
+        vpad: Int,
+    ): EditText =
+        EditText(context).apply {
+            contentDescription = spec.placeholder
+            inputType = spec.inputBits
+            textSize = spec.textSp
+            typeface = spec.typeface
+            letterSpacing = spec.tracking
+            setTextColor(palette.textPrimary)
+            background = null
+            setPadding(0, vpad, 0, vpad)
+            if (spec.multiline) {
+                minLines = spec.minLines
+                gravity = Gravity.TOP or Gravity.START
+            } else {
+                isSingleLine = true
+            }
+            addTextChangedListener(
+                object : TextWatcher {
+                    override fun beforeTextChanged(
+                        s: CharSequence?,
+                        st: Int,
+                        c: Int,
+                        a: Int,
+                    ) = Unit
+
+                    override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) = Unit
+
+                    override fun afterTextChanged(s: Editable?) {
+                        placeholder.visibility = if (s.isNullOrEmpty()) View.VISIBLE else View.GONE
+                    }
+                }
+            )
+        }
 }
 
 internal object UiButtons {
-    private const val PILL_RADIUS_DP = 999f
-    private const val INPUT_RADIUS_DP = 16f
+    private const val CTA_RADIUS_DP = 15f
+    private const val INPUT_RADIUS_DP = 14f
     private const val BTN_HPAD_DP = 18
-    private const val BTN_VPAD_DP = 12
     private const val CHIP_HPAD_DP = 12
-    private const val CHIP_VPAD_DP = 6
+    private const val CHIP_VPAD_DP = 7
+    private const val DOT_SIZE_DP = 8
+    private const val DOT_GAP_DP = 7
     private const val ROW_GAP_DP = 10
-    private const val RIPPLE_ALPHA = 0x33000000
-    private const val BTN_TEXT_SP = 14.5f
-    private const val FILE_TITLE_SP = 14.5f
+    private const val RIPPLE_ALPHA = 0x33FFFFFF
+    private const val FILE_TITLE_SP = 14f
     private const val FILE_META_SP = 12f
-    private const val CHIP_TEXT_SP = 12.5f
+    private const val CHIP_TEXT_SP = 12f
 
     fun primary(
         context: Context,
         palette: ThemePalette,
         title: String,
         onClick: () -> Unit,
-    ): Button = pill(context, title, PillStyle(palette.primary, palette.onPrimary), onClick)
+    ): Button =
+        pill(
+            context,
+            title,
+            PillStyle(
+                bgStart = palette.primaryStart,
+                bgEnd = palette.primaryEnd,
+                fg = palette.onPrimary,
+                radiusDp = CTA_RADIUS_DP,
+                vpadDp = PillStyle.CTA_VPAD_DP,
+                textSp = PillStyle.CTA_TEXT_SP,
+            ),
+            onClick,
+        )
 
     fun tonal(
         context: Context,
         palette: ThemePalette,
         title: String,
         onClick: () -> Unit,
-    ): Button = pill(context, title, PillStyle(palette.tonal, palette.onTonal), onClick)
+    ): Button =
+        pill(
+            context,
+            title,
+            PillStyle(palette.tonal, palette.onTonal, stroke = palette.outlineStrong),
+            onClick,
+        )
 
     fun outlined(
         context: Context,
@@ -172,29 +547,46 @@ internal object UiButtons {
         pill(
             context,
             title,
-            PillStyle(palette.surfaceHigh, palette.textPrimary, palette.outline),
+            PillStyle(palette.surfaceHigh, palette.textPrimary, stroke = palette.outline),
             onClick,
         )
 
-    fun statusChip(
+    fun dotStatusPill(
         context: Context,
-        textValue: String,
-        style: PillStyle,
+        palette: ThemePalette,
         onClick: () -> Unit,
-    ): TextView {
+    ): DotStatusPill {
         val hpad = UiComponents.dp(context, CHIP_HPAD_DP)
         val vpad = UiComponents.dp(context, CHIP_VPAD_DP)
-        return TextView(context).apply {
-            text = textValue
-            textSize = CHIP_TEXT_SP
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(style.fg)
-            background = rippleShape(context, style, PILL_RADIUS_DP)
-            setPadding(hpad, vpad, hpad, vpad)
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
-        }
+        val dotPx = UiComponents.dp(context, DOT_SIZE_DP)
+        val dotView =
+            View(context).apply {
+                layoutParams =
+                    LinearLayout.LayoutParams(dotPx, dotPx).apply {
+                        marginEnd = UiComponents.dp(context, DOT_GAP_DP)
+                    }
+            }
+        val label =
+            TextView(context).apply {
+                textSize = CHIP_TEXT_SP
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(palette.warnFg)
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.MARQUEE
+                isSelected = true
+            }
+        val row =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(hpad, vpad, hpad, vpad)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                addView(dotView)
+                addView(label)
+            }
+        return DotStatusPill(row, dotView, label)
     }
 
     fun buildFileRow(
@@ -208,18 +600,22 @@ internal object UiButtons {
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = UiComponents.roundedBg(context, palette.surfaceHigh, INPUT_RADIUS_DP)
+            background =
+                UiComponents.roundedBg(
+                    context,
+                    palette.surfaceHigh,
+                    INPUT_RADIUS_DP,
+                    palette.outline,
+                )
             setPadding(pad, vpad, pad, vpad)
-
             addView(VectorIconView(context, Glyph.FILE, palette.primary))
-
             val metaCol =
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(pad, 0, pad, 0)
                 }
             metaCol.addView(
-                UiComponents.boldLabel(context, palette, item.label, FILE_TITLE_SP).apply {
+                UiLayout.boldLabel(context, palette, item.label, FILE_TITLE_SP).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.MIDDLE
                 }
@@ -227,12 +623,29 @@ internal object UiButtons {
             if (item.sizeBytes > 0L) {
                 val sizeStr = BridgeCodec.formatBytes(item.sizeBytes)
                 metaCol.addView(
-                    UiComponents.bodyLabel(context, palette, sizeStr, FILE_META_SP, muted = true)
+                    UiLayout.bodyLabel(context, palette, sizeStr, FILE_META_SP, muted = true)
                 )
             }
             addView(metaCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(tonal(context, palette, context.getString(R.string.open_file)) { onOpen(item) })
         }
+    }
+
+    fun buildRippleBackground(context: Context, style: PillStyle): RippleDrawable {
+        val content =
+            if (style.bgStart != style.bgEnd) {
+                UiComponents.gradientBg(
+                    context,
+                    style.bgStart,
+                    style.bgEnd,
+                    style.radiusDp,
+                    style.stroke,
+                )
+            } else {
+                UiComponents.roundedBg(context, style.bgStart, style.radiusDp, style.stroke)
+            }
+        val mask = UiComponents.roundedBg(context, Color.WHITE, style.radiusDp)
+        return RippleDrawable(ColorStateList.valueOf(RIPPLE_ALPHA), content, mask)
     }
 
     private fun pill(
@@ -242,37 +655,31 @@ internal object UiButtons {
         onClick: () -> Unit,
     ): Button {
         val hpad = UiComponents.dp(context, BTN_HPAD_DP)
-        val vpad = UiComponents.dp(context, BTN_VPAD_DP)
+        val vpad = UiComponents.dp(context, style.vpadDp)
         return Button(context).apply {
             text = title
             isAllCaps = false
-            textSize = BTN_TEXT_SP
+            textSize = style.textSp
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(style.fg)
             stateListAnimator = null
             elevation = 0f
-            background = rippleShape(context, style, PILL_RADIUS_DP)
+            background = buildRippleBackground(context, style)
             setPadding(hpad, vpad, hpad, vpad)
             setOnClickListener { onClick() }
         }
-    }
-
-    private fun rippleShape(context: Context, style: PillStyle, radiusDp: Float): RippleDrawable {
-        val content = UiComponents.roundedBg(context, style.bg, radiusDp, style.stroke)
-        val mask = UiComponents.roundedBg(context, Color.WHITE, radiusDp)
-        return RippleDrawable(ColorStateList.valueOf(RIPPLE_ALPHA), content, mask)
     }
 }
 
 internal object QrBitmaps {
     private const val QUIET_MODULES = 3
-    private const val QR_DARK = 0xFF101216.toInt()
+    private const val QR_DARK = 0xFF0B0D14.toInt()
     private const val QR_LIGHT = 0xFFFFFFFF.toInt()
     private const val FULLSCREEN_QR_DP = 300
     private const val DIALOG_PAD_DP = 24
-    private const val DIALOG_RADIUS_DP = 28f
+    private const val DIALOG_RADIUS_DP = 26f
     private const val FRAME_RADIUS_DP = 18f
-    private const val FRAME_PAD_DP = 10
+    private const val FRAME_PAD_DP = 12
     private const val HALF_DIV = 2
     private const val QUARTER_DIV = 4
     private const val CODE_FONT_SP = 22f
@@ -302,7 +709,12 @@ internal object QrBitmaps {
             attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
             win.attributes = attrs
             win.setBackgroundDrawable(
-                UiComponents.roundedBg(activity, palette.surface, DIALOG_RADIUS_DP)
+                UiComponents.roundedBg(
+                    activity,
+                    palette.surface,
+                    DIALOG_RADIUS_DP,
+                    palette.outlineStrong,
+                )
             )
         }
         val pad = UiComponents.dp(activity, DIALOG_PAD_DP)
@@ -320,14 +732,14 @@ internal object QrBitmaps {
                     }
                 addView(qrFrame)
                 addView(
-                    UiComponents.boldLabel(activity, palette, shareCode, CODE_FONT_SP).apply {
+                    UiLayout.boldLabel(activity, palette, shareCode, CODE_FONT_SP).apply {
                         typeface = Typeface.MONOSPACE
                         gravity = Gravity.CENTER
                         setPadding(0, pad / HALF_DIV, 0, pad / QUARTER_DIV)
                     }
                 )
                 addView(
-                    UiComponents.bodyLabel(
+                    UiLayout.bodyLabel(
                             activity,
                             palette,
                             activity.getString(R.string.qr_scan_prompt),
@@ -340,7 +752,7 @@ internal object QrBitmaps {
                     UiButtons.tonal(activity, palette, activity.getString(R.string.close_action)) {
                             dialog.dismiss()
                         }
-                        .apply { layoutParams = UiComponents.topGapParams(activity) }
+                        .apply { layoutParams = UiLayout.topGapParams(activity) }
                 )
             }
         dialog.setContentView(box)
