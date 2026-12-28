@@ -1,0 +1,16 @@
+--- a/internal/transfer/syncfs_linux.go
++++ b/internal/transfer/syncfs_linux.go
+@@ -1,4 +1,4 @@
+-//go:build linux
++//go:build linux && !android
+ 
+ package transfer
+ 
+--- a/internal/transfer/syncfs_other.go
++++ b/internal/transfer/syncfs_other.go
+@@ -1,4 +1,4 @@
+-//go:build !linux
++//go:build !linux || android
+ 
+ package transfer
+ 

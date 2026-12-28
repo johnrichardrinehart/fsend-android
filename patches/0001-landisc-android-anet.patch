@@ -1,0 +1,71 @@
+--- a/internal/landisc/landisc.go
++++ b/internal/landisc/landisc.go
+@@ -30,6 +30,7 @@
+ 	"time"
+ 
+ 	"github.com/pion/mdns/v2"
++	"github.com/wlynxg/anet"
+ 
+ 	"github.com/polius/fsend/internal/code"
+ 	"golang.org/x/net/dns/dnsmessage"
+@@ -112,13 +113,13 @@
+ // Fewer interfaces, fewer stalls — and none of the skipped ones can carry
+ // a legitimate fsend peer anyway.
+ func discoveryInterfaces() []net.Interface {
+-	ifaces, err := net.Interfaces()
++	ifaces, err := anet.Interfaces()
+ 	if err != nil {
+ 		return nil
+ 	}
+ 	var out []net.Interface
+ 	for i := range ifaces {
+-		addrs, err := ifaces[i].Addrs()
++		addrs, err := anet.InterfaceAddrsByInterface(&ifaces[i])
+ 		if err != nil {
+ 			continue
+ 		}
+@@ -339,7 +340,7 @@
+ 	if extra != nil {
+ 		kept := ifaces[:0]
+ 		for _, ifc := range ifaces {
+-			addrs, err := ifc.Addrs()
++			addrs, err := anet.InterfaceAddrsByInterface(&ifc)
+ 			if err != nil {
+ 				continue
+ 			}
+@@ -516,7 +517,7 @@
+ 	if ip == nil {
+ 		return false
+ 	}
+-	addrs, err := net.InterfaceAddrs()
++	addrs, err := anet.InterfaceAddrs()
+ 	if err != nil {
+ 		return false
+ 	}
+@@ -547,7 +548,7 @@
+ 		return true
+ 	}
+ 	for _, ifc := range discoveryInterfaces() {
+-		addrs, err := ifc.Addrs()
++		addrs, err := anet.InterfaceAddrsByInterface(&ifc)
+ 		if err != nil {
+ 			continue
+ 		}
+@@ -571,7 +572,7 @@
+ // Falls back to 127.0.0.1 if nothing else is available — useful for
+ // loopback-only test environments.
+ func PreferredLocalIP() net.IP {
+-	ifaces, err := net.Interfaces()
++	ifaces, err := anet.Interfaces()
+ 	if err != nil {
+ 		return net.IPv4(127, 0, 0, 1)
+ 	}
+@@ -580,7 +581,7 @@
+ 		if virtualIface(ifaces[i].Name) {
+ 			continue
+ 		}
+-		addrs, err := ifaces[i].Addrs()
++		addrs, err := anet.InterfaceAddrsByInterface(&ifaces[i])
+ 		if err != nil {
+ 			continue
+ 		}

@@ -8,6 +8,7 @@
   perSystem =
     {
       config,
+      fsendSource,
       pkgs,
       ...
     }:
@@ -17,7 +18,9 @@
         flakeCheck = false;
         programs = {
           actionlint.enable = true;
+          clang-format.enable = true;
           deadnix.enable = true;
+          gofumpt.enable = true;
           nixfmt.enable = true;
           prettier.enable = true;
           shellcheck.enable = true;
@@ -75,10 +78,24 @@
         };
       };
 
-      checks.lint-policy = pkgs.callPackage ../checks/lint-policy.nix { };
+      checks = {
+        inherit (config.packages)
+          fsend-cli
+          libfsend-jni-android
+          libfsend-jni-host
+          ;
+        lint-policy = pkgs.callPackage ../checks/lint-policy.nix { };
+        go-lint = pkgs.callPackage ../checks/go-lint.nix { inherit fsendSource; };
+        bridge-tests = pkgs.callPackage ../checks/bridge-tests.nix { inherit fsendSource; };
+      };
 
       devShells.default = pkgs.mkShell {
         packages = [
+          pkgs.go_1_27
+          pkgs.gofumpt
+          pkgs.golangci-lint
+          pkgs.gopls
+          pkgs.llvmPackages_latest.clang-tools
           pkgs.nixd
         ];
         shellHook = config.pre-commit.installationScript;

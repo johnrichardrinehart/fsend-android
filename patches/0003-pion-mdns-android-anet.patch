@@ -1,0 +1,28 @@
+--- a/vendor/github.com/pion/mdns/v2/server.go
++++ b/vendor/github.com/pion/mdns/v2/server.go
+@@ -13,6 +13,7 @@
+ 	"time"
+ 
+ 	"github.com/pion/logging"
++	"github.com/wlynxg/anet"
+ 	"golang.org/x/net/dns/dnsmessage"
+ 	"golang.org/x/net/ipv4"
+ 	"golang.org/x/net/ipv6"
+@@ -450,7 +451,7 @@
+ 	ifaces := cfg.interfaces
+ 	if ifaces == nil {
+ 		var err error
+-		ifaces, err = net.Interfaces()
++		ifaces, err = anet.Interfaces()
+ 		if err != nil {
+ 			return nil, err
+ 		}
+@@ -511,7 +512,7 @@
+ 			continue
+ 		}
+ 
+-		addrs, err := ifc.Addrs()
++		addrs, err := anet.InterfaceAddrsByInterface(&ifc)
+ 		if err != nil {
+ 			continue
+ 		}

@@ -19,11 +19,31 @@
       imports = [ inputs.flake-parts.flakeModules.partitions ];
 
       perSystem =
-        { system, ... }:
         {
-          _module.args.pkgs = import ./nix/nixpkgs.nix {
-            inherit (inputs) nixpkgs;
-            inherit system;
+          fsendSource,
+          pkgs,
+          system,
+          ...
+        }:
+        {
+          _module.args = {
+            pkgs = import ./nix/nixpkgs.nix {
+              inherit (inputs) nixpkgs;
+              inherit system;
+            };
+            fsendSource = import ./nix/fsend-source.nix { inherit pkgs; };
+          };
+
+          packages = {
+            fsend-cli = pkgs.callPackage ./nix/packages/fsend-cli.nix { inherit fsendSource; };
+            libfsend-jni-android = pkgs.callPackage ./nix/packages/libfsend-jni.nix {
+              inherit fsendSource;
+              targetAndroid = true;
+            };
+            libfsend-jni-host = pkgs.callPackage ./nix/packages/libfsend-jni.nix {
+              inherit fsendSource;
+              targetAndroid = false;
+            };
           };
         };
 
