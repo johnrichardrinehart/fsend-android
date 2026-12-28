@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">fsend</string>
+  <string name="subtitle">Post-quantum peer-to-peer file and text transfer</string>
+  <string name="tab_send">Send</string>
+  <string name="tab_receive">Receive</string>
+  <string name="pick_files">Pick file(s)</string>
+  <string name="clear_files">Clear selection</string>
+  <string name="no_files_selected">No files selected (enter text below or pick files)</string>
+  <string name="text_hint">Optional text message to send when no files are selected</string>
+  <string name="code_hint">Share code (e.g. abc-defg-jkm)</string>
+  <string name="paste_code">Paste</string>
+  <string name="copy_code">Copy code</string>
+  <string name="share_code">Share code</string>
+  <string name="copy_text">Copy received text</string>
+  <string name="start_send">Start send</string>
+  <string name="start_receive">Receive</string>
+  <string name="cancel_transfer">Cancel transfer</string>
+  <string name="accept_offer">Accept</string>
+  <string name="decline_offer">Decline</string>
+  <string name="auto_accept">Auto-accept incoming transfers</string>
+  <string name="local_only">Local network only (--local, no server)</string>
+  <string name="password_hint">Optional transfer password (--password)</string>
+  <string name="server_hint">Custom server host:port (blank uses fsend.johnrinehart.dev:443)</string>
+  <string name="status_idle">Idle</string>
+</resources>

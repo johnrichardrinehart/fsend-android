@@ -20,6 +20,8 @@
 
       perSystem =
         {
+          android,
+          config,
           fsendSource,
           pkgs,
           system,
@@ -31,10 +33,16 @@
               inherit (inputs) nixpkgs;
               inherit system;
             };
+            android = import ./nix/android.nix { inherit pkgs; };
             fsendSource = import ./nix/fsend-source.nix { inherit pkgs; };
           };
 
           packages = {
+            default = config.packages.fsend-android;
+            fsend-android = pkgs.callPackage ./nix/packages/fsend-android.nix {
+              inherit android;
+              libfsendJniAndroid = config.packages.libfsend-jni-android;
+            };
             fsend-cli = pkgs.callPackage ./nix/packages/fsend-cli.nix { inherit fsendSource; };
             libfsend-jni-android = pkgs.callPackage ./nix/packages/libfsend-jni.nix {
               inherit fsendSource;
@@ -43,6 +51,24 @@
             libfsend-jni-host = pkgs.callPackage ./nix/packages/libfsend-jni.nix {
               inherit fsendSource;
               targetAndroid = false;
+            };
+            sign = pkgs.callPackage ./nix/packages/sign.nix { inherit android; };
+            install = pkgs.callPackage ./nix/packages/install.nix {
+              fsendAndroid = config.packages.fsend-android;
+              inherit (config.packages) sign;
+            };
+          };
+
+          apps = {
+            sign = {
+              type = "app";
+              program = pkgs.lib.getExe config.packages.sign;
+              meta.description = "Sign the fsend-android APK";
+            };
+            install = {
+              type = "app";
+              program = pkgs.lib.getExe config.packages.install;
+              meta.description = "Sign fsend-android and install it on a connected Android device over adb";
             };
           };
         };

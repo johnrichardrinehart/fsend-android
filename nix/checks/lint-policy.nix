@@ -15,13 +15,16 @@ let
       ../../.gitignore
       ../../LICENSE
       ../../README.md
+      ../../app
       ../../bridge
+      ../../core
       ../../dev
       ../../flake.lock
       ../../flake.nix
       ../../nix
       ../../patches
       ../../renovate.json
+      ../../scripts
     ];
   };
 in
@@ -51,6 +54,7 @@ runCommand "fsend-android-lint-policy"
       .golangci.yml
       .golangci.yaml
       detekt.yml
+      .detekt.yml
       .editorconfig-checker.json
     )
     for cfg in "''${forbidden_configs[@]}"; do
@@ -60,8 +64,8 @@ runCommand "fsend-android-lint-policy"
       fi
     done
 
-    if grep -rnPq '[-]Wno-|[s]hellcheck\s+disable|[-]-exclude' nix/ flake.nix dev/flake.nix; then
-      echo "Global CLI linter exclusions are forbidden in Nix expressions" >&2
+    if grep -rnPq '[-]Wno-|[s]hellcheck\s+disable|[-]-exclude' nix/ scripts/ flake.nix dev/flake.nix; then
+      echo "Global CLI linter exclusions are forbidden in Nix or shell files" >&2
       exit 1
     fi
 

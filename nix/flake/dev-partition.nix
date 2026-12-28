@@ -7,6 +7,7 @@
 
   perSystem =
     {
+      android,
       config,
       fsendSource,
       pkgs,
@@ -21,12 +22,14 @@
           clang-format.enable = true;
           deadnix.enable = true;
           gofumpt.enable = true;
+          ktfmt.enable = true;
           nixfmt.enable = true;
           prettier.enable = true;
           shellcheck.enable = true;
           shfmt.enable = true;
           statix.enable = true;
           typos.enable = true;
+          xmllint.enable = true;
           yamllint = {
             enable = true;
             settings = {
@@ -47,6 +50,7 @@
           };
         };
         settings.formatter = {
+          ktfmt.options = [ "--kotlinlang-style" ];
           markdownlint = {
             command = "${pkgs.markdownlint-cli2}/bin/markdownlint-cli2";
             includes = [ "*.md" ];
@@ -80,24 +84,42 @@
 
       checks = {
         inherit (config.packages)
+          fsend-android
           fsend-cli
           libfsend-jni-android
           libfsend-jni-host
+          sign
+          install
           ;
         lint-policy = pkgs.callPackage ../checks/lint-policy.nix { };
         go-lint = pkgs.callPackage ../checks/go-lint.nix { inherit fsendSource; };
         bridge-tests = pkgs.callPackage ../checks/bridge-tests.nix { inherit fsendSource; };
+        kotlin-lint = pkgs.callPackage ../checks/kotlin-lint.nix { };
+        interop-tests = pkgs.callPackage ../checks/interop-tests.nix {
+          fsendCli = config.packages.fsend-cli;
+          libfsendJniHost = config.packages.libfsend-jni-host;
+        };
       };
 
       devShells.default = pkgs.mkShell {
         packages = [
+          android.sdk
+          pkgs.android-tools
+          pkgs.detekt
           pkgs.go_1_27
           pkgs.gofumpt
           pkgs.golangci-lint
           pkgs.gopls
+          pkgs.jdk17_headless
+          pkgs.kotlin
+          pkgs.kotlin-language-server
           pkgs.llvmPackages_latest.clang-tools
           pkgs.nixd
         ];
+        env = {
+          ANDROID_HOME = android.sdkRoot;
+          ANDROID_SDK_ROOT = android.sdkRoot;
+        };
         shellHook = config.pre-commit.installationScript;
       };
     };
