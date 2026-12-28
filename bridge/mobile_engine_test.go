@@ -371,6 +371,15 @@ func TestMobileQREncodeAndQuircDecode(t *testing.T) {
 		t.Fatalf("unexpected parsed QR target: code=%q server=%q local=%v", parsedCode, parsedServer, parsedLocal)
 	}
 
+	webURL := "https://fsend.johnrinehart.dev/#" + validCode
+	webCode, webServer, webLocal, err := ParseQRPayload(webURL)
+	if err != nil {
+		t.Fatalf("ParseQRPayload(%q): %v", webURL, err)
+	}
+	if webCode != validCode || webServer != "fsend.johnrinehart.dev" || webLocal {
+		t.Fatalf("unexpected parsed web QR target: code=%q server=%q local=%v", webCode, webServer, webLocal)
+	}
+
 	payloads := []string{
 		validCode,
 		uri,

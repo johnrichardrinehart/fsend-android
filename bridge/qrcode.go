@@ -112,13 +112,14 @@ func FormatQRPayload(code, server string, localOnly bool) string {
 }
 
 // ParseQRPayload extracts a validated share code and optional routing hints
-// from a scanned fsend:// URI, CLI command line, or bare share code.
+// from a scanned fsend:// URI, https:// web share link, CLI command line, or bare share code.
 func ParseQRPayload(raw string) (code, server string, localOnly bool, err error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return "", "", false, errors.New("empty QR payload")
 	}
-	if strings.HasPrefix(strings.ToLower(s), "fsend://") {
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "fsend://") {
 		u, uerr := url.Parse(s)
 		if uerr != nil {
 			return "", "", false, fmt.Errorf("invalid fsend URI: %w", uerr)
@@ -134,6 +135,38 @@ func ParseQRPayload(raw string) (code, server string, localOnly bool, err error)
 		loc := q.Get("local") == "1" || strings.EqualFold(q.Get("local"), "true")
 		srv := strings.TrimSpace(q.Get("server"))
 		return c, srv, loc, nil
+	}
+	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+		u, uerr := url.Parse(s)
+		if uerr != nil || u.Host == "" {
+			return "", "", false, fmt.Errorf("invalid share URL: %w", uerr)
+		}
+		var candidates []string
+		frag := strings.TrimSpace(u.Fragment)
+		if frag != "" {
+			if fq, ferr := url.ParseQuery(frag); ferr == nil && fq.Get("code") != "" {
+				candidates = append(candidates, fq.Get("code"))
+			}
+			candidates = append(candidates, strings.TrimPrefix(frag, "/"))
+		}
+		q := u.Query()
+		if q.Get("code") != "" {
+			candidates = append(candidates, q.Get("code"))
+		}
+		if p := strings.Trim(u.Path, "/"); p != "" {
+			candidates = append(candidates, p)
+		}
+		for _, cand := range candidates {
+			norm := strings.ToLower(strings.TrimSpace(cand))
+			if codepkg.Validate(norm) == nil {
+				srv := strings.TrimSpace(q.Get("server"))
+				if srv == "" {
+					srv = u.Host
+				}
+				return norm, srv, false, nil
+			}
+		}
+		return "", "", false, errors.New("no valid fsend share code found in URL")
 	}
 	fields := strings.Fields(s)
 	for i := range fields {
