@@ -10,10 +10,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	codepkg "github.com/polius/fsend/internal/code"
 	"github.com/polius/fsend/internal/relay"
 	"github.com/polius/fsend/internal/server"
 )
@@ -326,5 +328,69 @@ func TestMobileSendAndReceiveText(t *testing.T) {
 	}
 	if gotText != wantText {
 		t.Fatalf("received text %q, want %q", gotText, wantText)
+	}
+}
+
+func renderGridLuma(grid [][]bool, scale, quiet int, invert bool) ([]byte, int) {
+	n := len(grid)
+	dim := (n + quiet*2) * scale
+	bg := byte(255)
+	fg := byte(0)
+	if invert {
+		bg, fg = 0, 255
+	}
+	img := bytes.Repeat([]byte{bg}, dim*dim)
+	for gy := range n {
+		for gx := range n {
+			if !grid[gy][gx] {
+				continue
+			}
+			for dy := range scale {
+				py := (gy+quiet)*scale + dy
+				for dx := range scale {
+					px := (gx+quiet)*scale + dx
+					img[py*dim+px] = fg
+				}
+			}
+		}
+	}
+	return img, dim
+}
+
+func TestMobileQREncodeAndQuircDecode(t *testing.T) {
+	validCode, err := codepkg.Generate()
+	if err != nil {
+		t.Fatalf("code.Generate: %v", err)
+	}
+	uri := FormatQRPayload(validCode, "fsend.johnrinehart.dev:443", false)
+	parsedCode, parsedServer, parsedLocal, err := ParseQRPayload(uri)
+	if err != nil {
+		t.Fatalf("ParseQRPayload(%q): %v", uri, err)
+	}
+	if parsedCode != validCode || parsedServer != "fsend.johnrinehart.dev:443" || parsedLocal {
+		t.Fatalf("unexpected parsed QR target: code=%q server=%q local=%v", parsedCode, parsedServer, parsedLocal)
+	}
+
+	payloads := []string{
+		validCode,
+		uri,
+		FormatQRPayload(validCode, "", true),
+		strings.Repeat("post-quantum-qr-", 10),
+	}
+	for _, want := range payloads {
+		grid, gerr := EncodeQRMatrix(want)
+		if gerr != nil {
+			t.Fatalf("EncodeQRMatrix(%d bytes): %v", len(want), gerr)
+		}
+		if RenderQRTerminal(grid, true) == "" || RenderQRTerminal(grid, false) == "" {
+			t.Fatal("expected non-empty terminal QR rendering")
+		}
+		for _, invert := range []bool{false, true} {
+			luma, dim := renderGridLuma(grid, 6, 4, invert)
+			got := MobileDecodeQRGrayscale(luma, dim, dim)
+			if got != want {
+				t.Fatalf("quirc decode (invert=%v, len=%d) = %q, want %q", invert, len(want), got, want)
+			}
+		}
 	}
 }

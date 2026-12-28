@@ -8,19 +8,28 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
+data class TransferFileItem(
+    val label: String,
+    val sizeBytes: Long,
+    val openUri: String,
+    val mimeType: String,
+)
+
 data class TransferSnapshot(
     val active: Boolean = false,
     val sessionId: Long = 0L,
     val isSend: Boolean = true,
     val phase: String = "idle",
     val shareCode: String = "",
+    val qrUri: String = "",
     val peer: String = "",
     val route: String = "",
     val displayName: String = "",
     val bytesDone: Long = 0L,
     val totalBytes: Long = 0L,
     val verifiedFiles: Int = 0,
-    val savedFiles: List<String> = emptyList(),
+    val sentItems: List<TransferFileItem> = emptyList(),
+    val savedItems: List<TransferFileItem> = emptyList(),
     val receivedText: String = "",
     val errorMessage: String = "",
     val pendingOffer: OfferSummary? = null,

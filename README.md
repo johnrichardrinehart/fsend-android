@@ -8,8 +8,9 @@ BLAKE3-verified resume.
 
 ## Architecture
 
-- **`bridge/`** builds `polius/fsend` v1.24.1 as a Go `c-shared` JNI library
-  (`libfsend_jni.so`) with three Android patches in `patches/`:
+- **`bridge/`** builds `polius/fsend` v1.24.1 and `quirc` into a Go and C23
+  `c-shared` JNI library (`libfsend_jni.so`) with QR encoding, grayscale camera
+  QR decoding, and three Android patches in `patches/`:
   1. `0001-landisc-android-anet.patch` routes `internal/landisc` interface
      enumeration through `wlynxg/anet` under Android 11+ SELinux `AF_NETLINK`
      restrictions.
@@ -17,15 +18,17 @@ BLAKE3-verified resume.
      on Android instead of whole-partition `syncfs(2)`.
   3. `0003-pion-mdns-android-anet.patch` routes `pion/mdns/v2` multicast
      interface address lookups through `wlynxg/anet`.
-- **`core/`** defines the JVM JNI bindings and a pure-Kotlin JSON protocol
-  codec. `checks.interop-tests` tests both directions against the upstream
-  `fsend` CLI inside the Nix sandbox.
-- **`app/`** implements the Android UI, Share Sheet receiver (`ACTION_SEND` and
-  `ACTION_SEND_MULTIPLE`), and `dataSync` Foreground Service (`WakeLock`,
-  `WifiLock`, and `MulticastLock`). Transfers pair through
-  `fsend.johnrinehart.dev:443` with an `AndroidKeyStore`-encrypted server
-  password and export received files to `Downloads/fsend/` via
-  `MediaStore.Downloads`.
+- **`core/`** defines the JVM JNI bindings, `fsend://` QR URI helpers, and a
+  pure-Kotlin JSON protocol codec. `checks.interop-tests` tests both directions
+  and QR round-trip decoding against the upstream `fsend` CLI inside the Nix
+  sandbox.
+- **`app/`** implements a Material You dynamic-color UI (`Send`, `Receive`, and
+  `Settings`), QR code generation and live `Camera2` QR scanning, `fsend://`
+  deep links, Share Sheet support (`ACTION_SEND` and `ACTION_SEND_MULTIPLE`),
+  one-tap file opening via `MediaStore.Downloads` and `FsendFileProvider`, and
+  a `dataSync` Foreground Service (`WakeLock`, `WifiLock`, and
+  `MulticastLock`). Transfers pair through `fsend.johnrinehart.dev:443` with an
+  `AndroidKeyStore`-encrypted server password.
 
 ## Build and Install
 

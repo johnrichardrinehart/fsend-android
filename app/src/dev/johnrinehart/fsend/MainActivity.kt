@@ -9,24 +9,26 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import dev.johnrinehart.fsend.core.BridgeCodec
-import dev.johnrinehart.fsend.core.NativeBridge
+import dev.johnrinehart.fsend.core.QrCodec
+import dev.johnrinehart.fsend.core.QrShareTarget
 import dev.johnrinehart.fsend.core.ReceiveRequest
 import dev.johnrinehart.fsend.core.SendRequest
 import java.io.File
 import java.io.IOException
 
 class MainActivity : Activity() {
-    private val pickedUris = ArrayList<Uri>()
-    private val directPaths = ArrayList<String>()
-    private var sendTabSelected = true
     private lateinit var views: MainViews
-
-    private val stateListener: (TransferSnapshot) -> Unit = { views.render(it, sendTabSelected) }
+    private lateinit var coordinator: SessionCoordinator
+    private val stateListener: (TransferSnapshot) -> Unit = {
+        views.render(it, coordinator.activeTab)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         getExternalFilesDir(null)?.mkdirs()
         val versionLabel = TransferService.ensureEngineInitialized(applicationContext)
+        val palette = ThemePalette.from(this)
+        ThemePalette.applyWindowChrome(this, palette)
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -34,17 +36,18 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
         }
-        views = MainViews(this, ::handleUiAction)
+
+        views = MainViews(this, palette) { action -> coordinator.dispatch(action) }
+        coordinator = SessionCoordinator(this, views)
         setContentView(views.buildRoot(versionLabel))
-        views.refreshServerPasswordHint(ServerAuthStore.hasSavedPassword(this))
-        views.render(TransferController.current(), sendTabSelected)
-        applyIncomingIntent(intent)
+        views.render(TransferController.current(), coordinator.activeTab)
+        coordinator.applyIncomingIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        applyIncomingIntent(intent)
+        coordinator.applyIncomingIntent(intent)
     }
 
     override fun onStart() {
@@ -61,181 +64,294 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_PICK_FILES && resultCode == RESULT_OK && data != null) {
-            pickedUris.clear()
-            directPaths.clear()
-            val clip = data.clipData
-            if (clip != null) {
-                for (i in 0 until clip.itemCount) {
-                    clip.getItemAt(i).uri?.let(pickedUris::add)
-                }
-            } else {
-                data.data?.let(pickedUris::add)
-            }
-            views.updateSelectedFiles(directPaths, pickedUris)
+            coordinator.onPickedDocuments(data)
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun handleUiAction(action: UiAction) {
-        when (action) {
-            is UiAction.SelectTab -> {
-                sendTabSelected = action.isSend
-                views.render(TransferController.current(), sendTabSelected)
-            }
-            UiAction.PickFiles ->
-                startActivityForResult(ActivityPlatform.openDocumentIntent(), REQ_PICK_FILES)
-            UiAction.ClearFiles -> {
-                pickedUris.clear()
-                directPaths.clear()
-                views.updateSelectedFiles(directPaths, pickedUris)
-            }
-            is UiAction.CopyText ->
-                ActivityPlatform.copyToClipboard(this, action.labelText, action.value)
-            is UiAction.ShareCode -> ActivityPlatform.sharePlainText(this, action.code)
-            UiAction.PasteCode ->
-                ActivityPlatform.readClipboardText(this)?.let(views.recvCodeInput::setText)
-            UiAction.Primary ->
-                when {
-                    TransferController.current().active ->
-                        startService(
-                            Intent(this, TransferService::class.java)
-                                .setAction(TransferService.ACTION_CANCEL)
-                        )
-                    sendTabSelected -> startSendSession()
-                    else -> startReceiveSession()
-                }
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (
+            requestCode == REQ_CAMERA &&
+                grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+        ) {
+            coordinator.openCameraQrScanner()
         }
     }
 
-    private fun startSendSession() {
-        val sessionId = TransferController.allocateSessionId()
-        val textMsg = views.sendTextInput.text?.toString().orEmpty()
-        val stagedPaths =
-            try {
-                when {
-                    directPaths.isNotEmpty() -> directPaths.toList()
-                    pickedUris.isNotEmpty() -> UriStaging.stageUris(this, sessionId, pickedUris)
-                    else -> emptyList()
-                }
-            } catch (err: IOException) {
-                Toast.makeText(this, "Failed reading file: ${err.message}", Toast.LENGTH_LONG)
-                    .show()
-                return
-            }
-
-        if (stagedPaths.isEmpty() && textMsg.isBlank()) {
-            Toast.makeText(this, "Select a file or enter text to send", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val serverOverride = views.serverInput.text?.toString().orEmpty().trim()
-        val serverPw = consumeResolvedServerPassword(serverOverride)
-        val req =
-            SendRequest(
-                paths = stagedPaths,
-                text = if (stagedPaths.isEmpty()) textMsg else "",
-                password = views.passwordInput.text?.toString().orEmpty(),
-                server = serverOverride,
-                serverPassword = serverPw,
-                deviceName = Build.MODEL.orEmpty(),
-                localOnly = views.localOnlySwitch.isChecked,
-            )
-        val stagedExtra = if (pickedUris.isNotEmpty()) sessionId else 0L
-        val svc =
-            Intent(this, TransferService::class.java)
-                .setAction(TransferService.ACTION_START_SEND)
-                .putExtra(TransferService.EXTRA_SESSION_ID, sessionId)
-                .putExtra(TransferService.EXTRA_STAGED_ID, stagedExtra)
-                .putExtra(TransferService.EXTRA_REQUEST_JSON, BridgeCodec.encodeSendRequest(req))
-        startForegroundService(svc)
+    internal fun launchDocumentPicker() {
+        @Suppress("DEPRECATION")
+        startActivityForResult(ActivityPlatform.openDocumentIntent(), REQ_PICK_FILES)
     }
 
-    private fun startReceiveSession() {
-        val code = BridgeCodec.normalizeCode(views.recvCodeInput.text?.toString().orEmpty())
-        if (!NativeBridge.nativeValidateCode(code)) {
-            Toast.makeText(this, "Enter a valid fsend share code", Toast.LENGTH_SHORT).show()
-            return
+    internal fun requestCameraForQr() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            coordinator.openCameraQrScanner()
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
         }
-        val sessionId = TransferController.allocateSessionId()
-        val destDir = File(File(filesDir, "received"), "session-$sessionId").apply { mkdirs() }
-        val serverOverride = views.serverInput.text?.toString().orEmpty().trim()
-        val serverPw = consumeResolvedServerPassword(serverOverride)
-        val req =
-            ReceiveRequest(
-                code = code,
-                destDir = destDir.absolutePath,
-                password = views.passwordInput.text?.toString().orEmpty(),
-                server = serverOverride,
-                serverPassword = serverPw,
-                deviceName = Build.MODEL.orEmpty(),
-                localOnly = views.localOnlySwitch.isChecked,
-                autoAccept = views.autoAcceptSwitch.isChecked,
-            )
-        val svc =
-            Intent(this, TransferService::class.java)
-                .setAction(TransferService.ACTION_START_RECEIVE)
-                .putExtra(TransferService.EXTRA_SESSION_ID, sessionId)
-                .putExtra(TransferService.EXTRA_REQUEST_JSON, BridgeCodec.encodeReceiveRequest(req))
-        startForegroundService(svc)
-    }
-
-    private fun applyIncomingIntent(incoming: Intent?) {
-        val cmd = IncomingIntents.parse(incoming) ?: return
-        cmd.serverOverride?.let(views.serverInput::setText)
-        cmd.localOnlyOverride?.let { views.localOnlySwitch.isChecked = it }
-        when (cmd) {
-            is IncomingCommand.StageUris -> {
-                sendTabSelected = true
-                pickedUris.clear()
-                directPaths.clear()
-                pickedUris.addAll(cmd.uris)
-                views.updateSelectedFiles(directPaths, pickedUris)
-                views.render(TransferController.current(), sendTabSelected)
-            }
-            is IncomingCommand.StageText -> {
-                sendTabSelected = true
-                pickedUris.clear()
-                directPaths.clear()
-                views.sendTextInput.setText(cmd.text)
-                views.render(TransferController.current(), sendTabSelected)
-                if (cmd.autoStart) startSendSession()
-            }
-            is IncomingCommand.SendDirectPath -> {
-                sendTabSelected = true
-                pickedUris.clear()
-                directPaths.clear()
-                directPaths.add(cmd.path)
-                views.updateSelectedFiles(directPaths, pickedUris)
-                views.render(TransferController.current(), sendTabSelected)
-                startSendSession()
-            }
-            is IncomingCommand.StartReceive -> {
-                sendTabSelected = false
-                views.autoAcceptSwitch.isChecked = cmd.autoAccept
-                views.recvCodeInput.setText(cmd.code)
-                views.render(TransferController.current(), sendTabSelected)
-                if (cmd.code.isNotEmpty()) startReceiveSession()
-            }
-            is IncomingCommand.ConfigureServer -> {
-                val ok = ServerAuthStore.importFromFileAndShred(this, cmd.passwordFile)
-                views.refreshServerPasswordHint(ServerAuthStore.hasSavedPassword(this))
-                val msg = if (ok) "Saved server password in KeyStore" else "Server password failed"
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun consumeResolvedServerPassword(serverOverride: String): String {
-        val typed = views.serverPasswordInput.text?.toString().orEmpty()
-        val resolved = ServerAuthStore.resolveForTransfer(this, typed, serverOverride)
-        if (typed.isNotEmpty()) {
-            views.serverPasswordInput.setText("")
-            views.refreshServerPasswordHint(ServerAuthStore.hasSavedPassword(this))
-        }
-        return resolved
     }
 
     companion object {
         private const val REQ_PICK_FILES = 401
         private const val REQ_NOTIF = 402
+        private const val REQ_CAMERA = 403
+    }
+}
+
+internal class SessionCoordinator(
+    private val activity: MainActivity,
+    private val views: MainViews,
+) {
+    private val pickedUris = ArrayList<Uri>()
+    private val directPaths = ArrayList<String>()
+    var activeTab: AppTab = AppTab.SEND
+        private set
+
+    private var transientServerOverride: String? = null
+    private var transientLocalOverride: Boolean? = null
+
+    fun dispatch(action: UiAction) {
+        when (action) {
+            is UiAction.SelectTab -> {
+                activeTab = action.tab
+                if (activeTab == AppTab.SETTINGS) views.settingsSection.syncFromStore()
+                views.render(TransferController.current(), activeTab)
+            }
+            UiAction.PickFiles -> activity.launchDocumentPicker()
+            UiAction.ClearFiles -> {
+                pickedUris.clear()
+                directPaths.clear()
+                views.sendTab.updateSelectedFiles(emptyList())
+            }
+            is UiAction.OpenFile -> ActivityPlatform.openFileItem(activity, action.item)
+            is UiAction.CopyText ->
+                ActivityPlatform.copyToClipboard(activity, action.labelText, action.value)
+            is UiAction.ShareCode -> ActivityPlatform.sharePlainText(activity, action.code)
+            UiAction.ShowFullscreenQr -> showFullscreenQr()
+            UiAction.OpenQrScanner -> activity.requestCameraForQr()
+            UiAction.PasteCode ->
+                ActivityPlatform.readClipboardText(activity)
+                    ?.let(views.receiveTab.recvCodeInput::setText)
+            else -> dispatchSessionOrSettings(action)
+        }
+    }
+
+    fun onPickedDocuments(data: Intent) {
+        pickedUris.clear()
+        directPaths.clear()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let(pickedUris::add)
+            }
+        } else {
+            data.data?.let(pickedUris::add)
+        }
+        views.sendTab.updateSelectedFiles(FileMetadata.describePickedUris(activity, pickedUris))
+    }
+
+    fun openCameraQrScanner() {
+        QrScannerDialog(activity, views.palette, ::onScannedQr).show()
+    }
+
+    fun applyIncomingIntent(incoming: Intent?) {
+        val cmd = IncomingIntents.parse(incoming) ?: return
+        cmd.serverOverride?.let { transientServerOverride = it }
+        cmd.localOnlyOverride?.let { transientLocalOverride = it }
+        when (cmd) {
+            is IncomingCommand.StageUris -> {
+                activeTab = AppTab.SEND
+                pickedUris.clear()
+                directPaths.clear()
+                pickedUris.addAll(cmd.uris)
+                views.sendTab.updateSelectedFiles(
+                    FileMetadata.describePickedUris(activity, pickedUris)
+                )
+                views.render(TransferController.current(), activeTab)
+            }
+            is IncomingCommand.StageText -> {
+                activeTab = AppTab.SEND
+                pickedUris.clear()
+                directPaths.clear()
+                views.sendTab.sendTextInput.setText(cmd.text)
+                views.render(TransferController.current(), activeTab)
+                if (cmd.autoStart) startSendSession()
+            }
+            is IncomingCommand.SendDirectPath -> {
+                activeTab = AppTab.SEND
+                pickedUris.clear()
+                directPaths.clear()
+                directPaths.add(cmd.path)
+                views.sendTab.updateSelectedFiles(FileMetadata.describeDirectFiles(directPaths))
+                views.render(TransferController.current(), activeTab)
+                startSendSession()
+            }
+            is IncomingCommand.StartReceive -> {
+                activeTab = AppTab.RECEIVE
+                views.receiveTab.recvCodeInput.setText(cmd.code)
+                views.render(TransferController.current(), activeTab)
+                if (cmd.code.isNotEmpty()) startReceiveSession(cmd.autoAccept)
+            }
+            is IncomingCommand.ConfigureServer -> handleConfigureServerIntent(cmd)
+        }
+    }
+
+    private fun dispatchSessionOrSettings(action: UiAction) {
+        val cancelIntent =
+            Intent(activity, TransferService::class.java).setAction(TransferService.ACTION_CANCEL)
+        when (action) {
+            UiAction.PrimarySend ->
+                if (TransferController.current().active) {
+                    activity.startService(cancelIntent)
+                } else {
+                    startSendSession()
+                }
+            UiAction.PrimaryReceive ->
+                if (TransferController.current().active) {
+                    activity.startService(cancelIntent)
+                } else {
+                    startReceiveSession()
+                }
+            is UiAction.SaveServerConfig -> {
+                AppPrefs.saveServer(activity, action.server)
+                if (action.password.isNotEmpty()) ServerAuthStore.save(activity, action.password)
+                views.settingsSection.syncFromStore()
+                views.refreshTopServerChip()
+                val toast = activity.getString(R.string.server_settings_saved_toast)
+                Toast.makeText(activity, toast, Toast.LENGTH_SHORT).show()
+            }
+            UiAction.ClearServerPassword -> {
+                ServerAuthStore.save(activity, "")
+                views.settingsSection.syncFromStore()
+                views.refreshTopServerChip()
+                val toast = activity.getString(R.string.server_password_cleared_toast)
+                Toast.makeText(activity, toast, Toast.LENGTH_SHORT).show()
+            }
+            UiAction.PreferencesChanged -> views.refreshTopServerChip()
+            else -> Unit
+        }
+    }
+
+    private fun showFullscreenQr() {
+        val snap = TransferController.current()
+        if (snap.qrUri.isNotEmpty() && snap.shareCode.isNotEmpty()) {
+            QrBitmaps.showFullscreenDialog(activity, views.palette, snap.qrUri, snap.shareCode)
+        }
+    }
+
+    private fun onScannedQr(target: QrShareTarget) {
+        activeTab = AppTab.RECEIVE
+        if (target.server.isNotEmpty()) transientServerOverride = target.server
+        if (target.localOnly) transientLocalOverride = true
+        views.receiveTab.recvCodeInput.setText(target.code)
+        views.render(TransferController.current(), activeTab)
+        startReceiveSession()
+    }
+
+    private fun handleConfigureServerIntent(cmd: IncomingCommand.ConfigureServer) {
+        val ok = ServerAuthStore.importFromFileAndShred(activity, cmd.passwordFile)
+        cmd.serverOverride?.let { AppPrefs.saveServer(activity, it) }
+        views.settingsSection.syncFromStore()
+        views.refreshTopServerChip()
+        val msg = if (ok) "Saved server password in KeyStore" else "Server password failed"
+        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun startSendSession() {
+        val sessionId = TransferController.allocateSessionId()
+        val textMsg = views.sendTab.sendTextInput.text?.toString().orEmpty()
+        val batch =
+            try {
+                when {
+                    directPaths.isNotEmpty() ->
+                        StagedBatch(
+                            directPaths.toList(),
+                            FileMetadata.describeDirectFiles(directPaths),
+                        )
+                    pickedUris.isNotEmpty() -> UriStaging.stageUris(activity, sessionId, pickedUris)
+                    else -> StagedBatch(emptyList(), emptyList())
+                }
+            } catch (err: IOException) {
+                Toast.makeText(activity, "Failed reading file: ${err.message}", Toast.LENGTH_LONG)
+                    .show()
+                return
+            }
+
+        if (batch.paths.isEmpty() && textMsg.isBlank()) {
+            Toast.makeText(activity, "Select a file or enter text to send", Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
+        val serverOverride = transientServerOverride ?: AppPrefs.loadServer(activity)
+        val localOnly = transientLocalOverride ?: AppPrefs.loadLocalOnly(activity)
+        transientServerOverride = null
+        transientLocalOverride = null
+        val serverPw = ServerAuthStore.resolveForTransfer(activity, "", serverOverride)
+        val qrServer = serverOverride.ifEmpty { AppPrefs.effectiveServer(activity) }
+
+        TransferController.update { prev -> prev.copy(sentItems = batch.items) }
+        views.sendTab.updateSelectedFiles(batch.items)
+
+        val req =
+            SendRequest(
+                paths = batch.paths,
+                text = if (batch.paths.isEmpty()) textMsg else "",
+                password = views.sendTab.sendPasswordInput.text?.toString().orEmpty(),
+                server = serverOverride,
+                serverPassword = serverPw,
+                deviceName = Build.MODEL.orEmpty(),
+                localOnly = localOnly,
+            )
+        val svc =
+            Intent(activity, TransferService::class.java)
+                .setAction(TransferService.ACTION_START_SEND)
+                .putExtra(TransferService.EXTRA_SESSION_ID, sessionId)
+                .putExtra(TransferService.EXTRA_QR_SERVER, qrServer)
+                .putExtra(TransferService.EXTRA_QR_LOCAL, localOnly)
+                .putExtra(TransferService.EXTRA_REQUEST_JSON, BridgeCodec.encodeSendRequest(req))
+        activity.startForegroundService(svc)
+    }
+
+    private fun startReceiveSession(autoAcceptOverride: Boolean? = null) {
+        val rawInput = views.receiveTab.recvCodeInput.text?.toString().orEmpty()
+        val parsed = QrCodec.parsePayload(rawInput)
+        if (parsed == null) {
+            Toast.makeText(activity, "Enter a valid fsend share code", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val sessionId = TransferController.allocateSessionId()
+        val destDir =
+            File(File(activity.filesDir, "received"), "session-$sessionId").apply { mkdirs() }
+        val serverOverride =
+            parsed.server.ifEmpty { transientServerOverride ?: AppPrefs.loadServer(activity) }
+        val localOnly =
+            parsed.localOnly || (transientLocalOverride ?: AppPrefs.loadLocalOnly(activity))
+        transientServerOverride = null
+        transientLocalOverride = null
+        val serverPw = ServerAuthStore.resolveForTransfer(activity, "", serverOverride)
+        val autoAccept = autoAcceptOverride ?: AppPrefs.loadAutoAccept(activity)
+
+        val req =
+            ReceiveRequest(
+                code = parsed.code,
+                destDir = destDir.absolutePath,
+                password = views.receiveTab.recvPasswordInput.text?.toString().orEmpty(),
+                server = serverOverride,
+                serverPassword = serverPw,
+                deviceName = Build.MODEL.orEmpty(),
+                localOnly = localOnly,
+                autoAccept = autoAccept,
+            )
+        val svc =
+            Intent(activity, TransferService::class.java)
+                .setAction(TransferService.ACTION_START_RECEIVE)
+                .putExtra(TransferService.EXTRA_SESSION_ID, sessionId)
+                .putExtra(TransferService.EXTRA_REQUEST_JSON, BridgeCodec.encodeReceiveRequest(req))
+        activity.startForegroundService(svc)
     }
 }

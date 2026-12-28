@@ -4,8 +4,11 @@ package main
 
 /*
 #include "jni_bridge.h"
+#include <stdlib.h>
 */
 import "C"
+
+import "unsafe"
 
 type jniPumpMessage struct {
 	isAccept bool
@@ -39,6 +42,31 @@ func FsendGoValidateCode(code *C.char) C.int {
 		return 1
 	}
 	return 0
+}
+
+// FsendGoEncodeQR encodes a UTF-8 QR payload into "size:<0/1 matrix>" for JNI callers.
+//
+//export FsendGoEncodeQR
+func FsendGoEncodeQR(payload *C.char) *C.char {
+	encoded, err := MobileEncodeQR(C.GoString(payload))
+	if err != nil {
+		return C.CString("")
+	}
+	return C.CString(encoded)
+}
+
+// MobileDecodeQRGrayscale decodes an 8-bit grayscale buffer via C quirc.
+func MobileDecodeQRGrayscale(luma []byte, width, height int) string {
+	if width <= 0 || height <= 0 || len(luma) < width*height {
+		return ""
+	}
+	ptr := (*C.uint8_t)(unsafe.Pointer(&luma[0]))
+	res := C.fsend_quirc_decode_luma(ptr, C.int(width), C.int(height))
+	if res == nil {
+		return ""
+	}
+	defer C.free(unsafe.Pointer(res))
+	return C.GoString(res)
 }
 
 // FsendGoCancel cancels an active session from JNI callers.

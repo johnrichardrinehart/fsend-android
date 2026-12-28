@@ -9,7 +9,10 @@ import android.util.Log
 import dev.johnrinehart.fsend.core.BridgeCodec
 import dev.johnrinehart.fsend.core.BridgeEvent
 import dev.johnrinehart.fsend.core.NativeBridge
+import dev.johnrinehart.fsend.core.QrCodec
 import dev.johnrinehart.fsend.core.load
+import dev.johnrinehart.fsend.core.nativeCancel
+import dev.johnrinehart.fsend.core.nativeInit
 import dev.johnrinehart.fsend.core.nativeRunReceive
 import dev.johnrinehart.fsend.core.nativeRunSend
 import dev.johnrinehart.fsend.core.nativeVersion
@@ -37,10 +40,11 @@ class TransferService : Service() {
         } else if (action == ACTION_START_SEND || action == ACTION_START_RECEIVE) {
             val sessionId = intent?.getLongExtra(EXTRA_SESSION_ID, 0L) ?: 0L
             val reqJson = intent?.getStringExtra(EXTRA_REQUEST_JSON).orEmpty()
-            val stagedId = intent?.getLongExtra(EXTRA_STAGED_ID, 0L) ?: 0L
+            val qrServer = intent?.getStringExtra(EXTRA_QR_SERVER).orEmpty()
+            val qrLocal = intent?.getBooleanExtra(EXTRA_QR_LOCAL, false) ?: false
             val isSend = action == ACTION_START_SEND
             TransferNotifications.promoteForeground(this, "Starting fsend session...")
-            spawnSessionWorker(sessionId, isSend, reqJson, stagedId)
+            spawnSessionWorker(sessionId, isSend, reqJson, qrServer, qrLocal)
         }
         return START_NOT_STICKY
     }
@@ -49,26 +53,26 @@ class TransferService : Service() {
         sessionId: Long,
         isSend: Boolean,
         reqJson: String,
-        stagedId: Long,
+        qrServer: String,
+        qrLocal: Boolean,
     ) {
+        val priorSent = if (isSend) TransferController.current().sentItems else emptyList()
         TransferController.update {
             TransferSnapshot(
                 active = true,
                 sessionId = sessionId,
                 isSend = isSend,
                 phase = if (isSend) "preparing" else "connecting",
+                sentItems = priorSent,
             )
         }
         Thread(
                 {
                     val locks = RadioLockGuard.acquire(this)
                     try {
-                        executeNativeSession(sessionId, isSend, reqJson)
+                        executeNativeSession(sessionId, isSend, reqJson, qrServer, qrLocal)
                     } finally {
                         locks.release()
-                        if (stagedId != 0L) {
-                            UriStaging.cleanupStaging(applicationContext, stagedId)
-                        }
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -78,11 +82,18 @@ class TransferService : Service() {
             .start()
     }
 
-    private fun executeNativeSession(sessionId: Long, isSend: Boolean, reqJson: String) {
+    private fun executeNativeSession(
+        sessionId: Long,
+        isSend: Boolean,
+        reqJson: String,
+        qrServer: String,
+        qrLocal: Boolean,
+    ) {
         val callback =
             object : NativeBridge.Callback {
                 override fun onEvent(eventJson: String) {
-                    handleBridgeEvent(sessionId, isSend, BridgeCodec.decodeEvent(eventJson))
+                    val ev = BridgeCodec.decodeEvent(eventJson)
+                    handleBridgeEvent(sessionId, isSend, ev, qrServer, qrLocal)
                 }
 
                 override fun onAccept(offerJson: String): Boolean {
@@ -112,15 +123,23 @@ class TransferService : Service() {
         }
     }
 
-    private fun handleBridgeEvent(sessionId: Long, isSend: Boolean, ev: BridgeEvent) {
+    private fun handleBridgeEvent(
+        sessionId: Long,
+        isSend: Boolean,
+        ev: BridgeEvent,
+        qrServer: String,
+        qrLocal: Boolean,
+    ) {
         when (ev.type) {
             "code" -> {
+                val uri = QrCodec.formatUri(ev.code, qrServer, qrLocal)
                 Log.i(LOG_TAG, "CODE session=$sessionId code=${ev.code} name=${ev.displayName}")
                 TransferNotifications.update(this, "Share code: ${ev.code}")
                 TransferController.update { prev ->
                     prev.copy(
                         phase = "waiting",
                         shareCode = ev.code,
+                        qrUri = uri,
                         displayName = ev.displayName,
                         totalBytes = ev.totalBytes,
                     )
@@ -163,9 +182,9 @@ class TransferService : Service() {
             if (!isSend && ev.text.isEmpty() && ev.files.isNotEmpty()) {
                 UriStaging.exportToDownloads(applicationContext, ev.destDir, ev.files)
             } else {
-                ev.files
+                emptyList()
             }
-        val filesMsg = exported.joinToString()
+        val filesMsg = exported.joinToString { it.label }
         Log.i(
             LOG_TAG,
             "DONE session=$sessionId verified=${ev.verifiedFiles} files=$filesMsg textLen=${ev.text.length}",
@@ -178,7 +197,7 @@ class TransferService : Service() {
                 route = ev.route.ifEmpty { prev.route },
                 bytesDone = if (ev.bytes > 0L) ev.bytes else prev.totalBytes,
                 verifiedFiles = ev.verifiedFiles,
-                savedFiles = exported,
+                savedItems = exported,
                 receivedText = ev.text,
             )
         }
@@ -191,7 +210,8 @@ class TransferService : Service() {
         const val ACTION_CANCEL = "dev.johnrinehart.fsend.CANCEL"
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_REQUEST_JSON = "request_json"
-        const val EXTRA_STAGED_ID = "staged_id"
+        const val EXTRA_QR_SERVER = "qr_server"
+        const val EXTRA_QR_LOCAL = "qr_local"
 
         private val initialized = AtomicBoolean(false)
 

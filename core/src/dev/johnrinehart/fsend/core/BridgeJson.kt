@@ -1,5 +1,9 @@
 package dev.johnrinehart.fsend.core
 
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 data class SendRequest(
@@ -53,6 +57,123 @@ data class OfferSummary(
     val totalBytes: Long,
     val files: List<OfferFile>,
 )
+
+data class QrShareTarget(
+    val code: String,
+    val server: String = "",
+    val localOnly: Boolean = false,
+)
+
+object QrCodec {
+    fun formatUri(code: String, server: String, localOnly: Boolean): String {
+        val cleanCode =
+            URLEncoder.encode(BridgeCodec.normalizeCode(code), StandardCharsets.UTF_8.name())
+        val sb = StringBuilder("fsend://recv?code=").append(cleanCode)
+        if (localOnly) {
+            sb.append("&local=1")
+        } else {
+            val trimmedServer = server.substringBefore(',').trim()
+            if (
+                trimmedServer.isNotEmpty() &&
+                    !trimmedServer.equals("fsend.alzina.dev:443", ignoreCase = true)
+            ) {
+                val encSrv = URLEncoder.encode(trimmedServer, StandardCharsets.UTF_8.name())
+                sb.append("&server=").append(encSrv)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun parsePayload(raw: String): QrShareTarget? {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.isEmpty() -> null
+            trimmed.lowercase(Locale.ROOT).startsWith("fsend://") -> parseFsendUri(trimmed)
+            else -> parseCommandOrBareCode(trimmed)
+        }
+    }
+
+    fun decodeMatrix(encoded: String): Array<BooleanArray>? {
+        val sep = encoded.indexOf(':')
+        val size = if (sep > 0) encoded.substring(0, sep).toIntOrNull() else null
+        val bits = if (sep > 0) encoded.substring(sep + 1) else ""
+        return if (size != null && size > 0 && bits.length == size * size) {
+            Array(size) { y -> BooleanArray(size) { x -> bits[y * size + x] == '1' } }
+        } else {
+            null
+        }
+    }
+
+    private fun parseFsendUri(uriStr: String): QrShareTarget? {
+        val parsed = runCatching { URI(uriStr) }.getOrNull()
+        val params = parseQueryParams(parsed?.rawQuery.orEmpty())
+        val candidate =
+            BridgeCodec.normalizeCode(
+                params["code"].orEmpty().ifEmpty { parsed?.path.orEmpty().trim('/') }
+            )
+        return if (parsed != null && isPlausibleOrValidCode(candidate)) {
+            val local = params["local"] == "1" || params["local"].equals("true", ignoreCase = true)
+            QrShareTarget(
+                code = candidate,
+                server = params["server"].orEmpty().trim(),
+                localOnly = local,
+            )
+        } else {
+            null
+        }
+    }
+
+    private fun parseQueryParams(rawQuery: String): Map<String, String> {
+        val params = LinkedHashMap<String, String>()
+        for (pair in rawQuery.split('&')) {
+            if (pair.isEmpty()) continue
+            val eq = pair.indexOf('=')
+            val key =
+                URLDecoder.decode(
+                    if (eq >= 0) pair.substring(0, eq) else pair,
+                    StandardCharsets.UTF_8.name(),
+                )
+            val value =
+                if (eq >= 0) {
+                    URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8.name())
+                } else {
+                    ""
+                }
+            params[key.lowercase(Locale.ROOT)] = value
+        }
+        return params
+    }
+
+    private fun parseCommandOrBareCode(text: String): QrShareTarget? {
+        val tokens = text.split(Regex("\\s+")).filter(String::isNotEmpty)
+        var local = false
+        var server = ""
+        var code = ""
+        var idx = 0
+        while (idx < tokens.size) {
+            val tok = tokens[idx]
+            val lower = tok.lowercase(Locale.ROOT)
+            when {
+                lower == "--local" -> local = true
+                lower == "--server" && idx + 1 < tokens.size -> {
+                    server = tokens[idx + 1].trim()
+                    idx++
+                }
+                lower.startsWith("--server=") -> server = tok.substringAfter('=').trim()
+                isPlausibleOrValidCode(lower) -> code = lower
+            }
+            idx++
+        }
+        return if (code.isNotEmpty()) QrShareTarget(code, server, local) else null
+    }
+
+    private fun isPlausibleOrValidCode(code: String): Boolean =
+        if (NativeBridge.isLibraryLoaded) {
+            NativeBridge.nativeValidateCode(code)
+        } else {
+            code.matches(Regex("^[a-z0-9]{3}-[a-z0-9]{4}-[a-z0-9]{3}$"))
+        }
+}
 
 object BridgeCodec {
     private const val KIB = 1024.0

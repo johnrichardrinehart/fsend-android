@@ -23,6 +23,10 @@ private const val SERVER_READY_ATTEMPTS = 50
 private const val SERVER_POLL_MS = 50L
 private const val SAMPLE_KIB_BYTES = 2048L
 private const val INTEROP_SERVER_SECRET = "interop-server-secret-0123456789abcdef"
+private const val QR_TEST_SCALE = 6
+private const val QR_TEST_QUIET = 4
+private const val LUMA_WHITE: Byte = -1
+private const val LUMA_BLACK: Byte = 0
 
 fun main() {
     testJsonCodec()
@@ -66,6 +70,37 @@ private fun testJsonCodec() {
     assertEquals("shared-file.bin", BridgeCodec.sanitizeFileName(".."))
 }
 
+private fun stampQrCell(luma: ByteArray, dim: Int, gx: Int, gy: Int) {
+    for (dy in 0 until QR_TEST_SCALE) {
+        val py = (gy + QR_TEST_QUIET) * QR_TEST_SCALE + dy
+        for (dx in 0 until QR_TEST_SCALE) {
+            luma[py * dim + (gx + QR_TEST_QUIET) * QR_TEST_SCALE + dx] = LUMA_BLACK
+        }
+    }
+}
+
+private fun verifyJniQrRoundTrip() {
+    val uri = QrCodec.formatUri("jyw-hceh-duc", "fsend.johnrinehart.dev:443", false)
+    val encoded = NativeBridge.nativeEncodeQr(uri)
+    val grid = assertNotNull(QrCodec.decodeMatrix(encoded))
+    val n = grid.size
+    val dim = (n + QR_TEST_QUIET * 2) * QR_TEST_SCALE
+    val luma = ByteArray(dim * dim) { LUMA_WHITE }
+    for (gy in 0 until n) {
+        for (gx in 0 until n) {
+            if (grid[gy][gx]) {
+                stampQrCell(luma, dim, gx, gy)
+            }
+        }
+    }
+    val decoded = NativeBridge.nativeDecodeQrGrayscale(luma, dim, dim)
+    assertEquals(uri, decoded)
+    val parsed = assertNotNull(QrCodec.parsePayload(decoded))
+    assertEquals("jyw-hceh-duc", parsed.code)
+    assertEquals("fsend.johnrinehart.dev:443", parsed.server)
+    assertFalse(parsed.localOnly)
+}
+
 private fun pickFreeTcpPort(): Int =
     ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
 
@@ -105,6 +140,7 @@ private fun runCliInteropSuite(fsendBin: String) {
             .start()
     try {
         waitForPort(httpPort)
+        verifyJniQrRoundTrip()
         verifyJniSendToCliReceive(fsendBin, serverAddr, pwFile, workDir)
         verifyCliSendToJniReceive(fsendBin, serverAddr, pwFile, workDir)
         verifyCliTextToJniReceive(fsendBin, serverAddr, pwFile, workDir)

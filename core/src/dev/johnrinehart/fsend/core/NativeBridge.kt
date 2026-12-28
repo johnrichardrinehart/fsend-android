@@ -7,68 +7,86 @@ object NativeBridge {
         fun onAccept(offerJson: String): Boolean
     }
 
+    @Volatile
+    var isLibraryLoaded: Boolean = false
+        private set
+
     val loaded: Boolean by lazy {
         System.loadLibrary("fsend_jni")
+        isLibraryLoaded = true
         true
     }
 
-    val version: String
-        get() {
-            check(loaded)
-            return rawVersion()
-        }
+    @JvmStatic external fun rawInit(sdkInt: Int, configJson: String): String
 
-    fun nativeInit(filesDir: String, cacheDir: String, sdkInt: Int): String {
-        check(loaded)
-        return rawInit(sdkInt, BridgeCodec.encodeInitConfig(filesDir, cacheDir))
-    }
+    @JvmStatic external fun rawVersion(): String
 
-    fun nativeValidateCode(code: String): Boolean {
-        check(loaded)
-        return rawValidateCode(0, code)
-    }
+    @JvmStatic external fun rawValidateCode(flags: Int, code: String): Boolean
 
-    fun nativeRun(sessionId: Long, reqJson: String, isSend: Boolean, callback: Callback): String {
-        check(loaded)
-        return rawRunSession(sessionId, reqJson, if (isSend) 1 else 0, callback)
-    }
-
-    fun nativeCancel(sessionId: Long) {
-        check(loaded)
-        rawCancel(sessionId)
-    }
-
-    @JvmStatic private external fun rawInit(sdkInt: Int, configJson: String): String
-
-    @JvmStatic private external fun rawVersion(): String
-
-    @JvmStatic private external fun rawValidateCode(flags: Int, code: String): Boolean
+    @JvmStatic external fun rawEncodeQr(flags: Int, payload: String): String
 
     @JvmStatic
-    private external fun rawRunSession(
+    external fun rawDecodeQrGrayscale(width: Int, lumaBytes: ByteArray, height: Int): String
+
+    @JvmStatic
+    external fun rawRunSession(
         sessionId: Long,
         reqJson: String,
         isSend: Int,
         callback: Callback,
     ): String
 
-    @JvmStatic private external fun rawCancel(sessionId: Long)
+    @JvmStatic external fun rawCancel(sessionId: Long)
 }
 
 fun NativeBridge.load() {
     check(loaded)
 }
 
-fun NativeBridge.nativeVersion(): String = version
+fun NativeBridge.nativeVersion(): String {
+    check(loaded)
+    return rawVersion()
+}
+
+fun NativeBridge.nativeInit(filesDir: String, cacheDir: String, sdkInt: Int): String {
+    check(loaded)
+    return rawInit(sdkInt, BridgeCodec.encodeInitConfig(filesDir, cacheDir))
+}
+
+fun NativeBridge.nativeValidateCode(code: String): Boolean {
+    check(loaded)
+    return rawValidateCode(0, code)
+}
+
+fun NativeBridge.nativeEncodeQr(payload: String): String {
+    check(loaded)
+    return rawEncodeQr(0, payload)
+}
+
+fun NativeBridge.nativeDecodeQrGrayscale(lumaBytes: ByteArray, width: Int, height: Int): String {
+    check(loaded)
+    return rawDecodeQrGrayscale(width, lumaBytes, height)
+}
+
+fun NativeBridge.nativeCancel(sessionId: Long) {
+    check(loaded)
+    rawCancel(sessionId)
+}
 
 fun NativeBridge.nativeRunSend(
     sessionId: Long,
     reqJson: String,
     callback: NativeBridge.Callback,
-): String = nativeRun(sessionId, reqJson, isSend = true, callback = callback)
+): String {
+    check(loaded)
+    return rawRunSession(sessionId, reqJson, 1, callback)
+}
 
 fun NativeBridge.nativeRunReceive(
     sessionId: Long,
     reqJson: String,
     callback: NativeBridge.Callback,
-): String = nativeRun(sessionId, reqJson, isSend = false, callback = callback)
+): String {
+    check(loaded)
+    return rawRunSession(sessionId, reqJson, 0, callback)
+}

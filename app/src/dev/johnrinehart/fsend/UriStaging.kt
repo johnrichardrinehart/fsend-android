@@ -14,41 +14,103 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 
+data class StagedBatch(
+    val paths: List<String>,
+    val items: List<TransferFileItem>,
+)
+
+internal object FileMetadata {
+    fun describeDirectFiles(paths: List<String>): List<TransferFileItem> = paths.mapNotNull { raw ->
+        val f = File(raw)
+        if (!f.exists()) {
+            null
+        } else {
+            TransferFileItem(
+                label = f.name,
+                sizeBytes = f.length(),
+                openUri = FsendFileProvider.uriForFile(f).toString(),
+                mimeType = FsendFileProvider.guessMimeType(f.name),
+            )
+        }
+    }
+
+    fun describePickedUris(context: Context, uris: List<Uri>): List<TransferFileItem> {
+        val resolver = context.contentResolver
+        return uris.mapIndexed { idx, uri ->
+            val name = queryDisplayName(resolver, uri) ?: "item-${idx + 1}.bin"
+            val size = querySize(resolver, uri)
+            val mime = resolver.getType(uri) ?: FsendFileProvider.guessMimeType(name)
+            TransferFileItem(
+                label = name,
+                sizeBytes = size,
+                openUri = uri.toString(),
+                mimeType = mime,
+            )
+        }
+    }
+
+    fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? =
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor
+            ->
+            val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (col >= 0 && cursor.moveToFirst()) cursor.getString(col) else null
+        }
+
+    private fun querySize(resolver: ContentResolver, uri: Uri): Long =
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val col = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (col >= 0 && cursor.moveToFirst() && !cursor.isNull(col)) cursor.getLong(col) else 0L
+        } ?: 0L
+}
+
 object UriStaging {
     private const val COPY_BUFFER_BYTES = 64 * 1024
 
-    fun stageUris(context: Context, sessionId: Long, uris: List<Uri>): List<String> {
-        val sessionDir = File(File(context.cacheDir, "staging"), "session-$sessionId")
-        if (sessionDir.exists()) {
-            sessionDir.deleteRecursively()
-        }
-        sessionDir.mkdirs()
+    fun stageUris(context: Context, sessionId: Long, uris: List<Uri>): StagedBatch {
+        val stagingRoot = File(context.filesDir, "sent-staging")
+        pruneOldStaging(stagingRoot, keepSessionId = sessionId)
+        val sessionDir = File(stagingRoot, "session-$sessionId").apply { mkdirs() }
 
         val resolver = context.contentResolver
-        val staged = ArrayList<String>(uris.size)
+        val stagedPaths = ArrayList<String>(uris.size)
+        val stagedItems = ArrayList<TransferFileItem>(uris.size)
         for ((idx, uri) in uris.withIndex()) {
-            val rawName = queryDisplayName(resolver, uri) ?: "item-${idx + 1}.bin"
+            val rawName = FileMetadata.queryDisplayName(resolver, uri) ?: "item-${idx + 1}.bin"
             val cleanName = BridgeCodec.sanitizeFileName(rawName)
             val target = uniqueTarget(sessionDir, cleanName)
             copyUriToFile(resolver, uri, target)
-            staged.add(target.absolutePath)
+            stagedPaths.add(target.absolutePath)
+            val mime = resolver.getType(uri) ?: FsendFileProvider.guessMimeType(cleanName)
+            stagedItems.add(
+                TransferFileItem(
+                    label = cleanName,
+                    sizeBytes = target.length(),
+                    openUri = FsendFileProvider.uriForFile(target).toString(),
+                    mimeType = mime,
+                )
+            )
         }
-        return staged
-    }
-
-    fun cleanupStaging(context: Context, sessionId: Long) {
-        File(File(context.cacheDir, "staging"), "session-$sessionId").deleteRecursively()
+        return StagedBatch(paths = stagedPaths, items = stagedItems)
     }
 
     fun exportToDownloads(
         context: Context,
         destDir: String,
         sourcePaths: List<String>,
-    ): List<String> {
+    ): List<TransferFileItem> {
         val baseDir = if (destDir.isNotEmpty()) File(destDir) else null
         return sourcePaths.mapNotNull { rawPath ->
             val src = File(rawPath)
             if (src.isFile) publishSingleFile(context, baseDir, src) else null
+        }
+    }
+
+    private fun pruneOldStaging(root: File, keepSessionId: Long) {
+        val keepName = "session-$keepSessionId"
+        root.listFiles()?.forEach { child ->
+            if (child.name != keepName) {
+                child.deleteRecursively()
+            }
         }
     }
 
@@ -73,48 +135,62 @@ object UriStaging {
         return if (segments.isEmpty()) "fsend" else "fsend/" + segments.joinToString("/")
     }
 
-    private fun publishSingleFile(context: Context, baseDir: File?, src: File): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return src.absolutePath
-        }
+    private fun publishSingleFile(context: Context, baseDir: File?, src: File): TransferFileItem {
         val displayName = BridgeCodec.sanitizeFileName(src.name)
+        val mime = FsendFileProvider.guessMimeType(displayName)
+        val size = src.length()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return TransferFileItem(
+                label = src.absolutePath,
+                sizeBytes = size,
+                openUri = FsendFileProvider.uriForFile(src).toString(),
+                mimeType = mime,
+            )
+        }
         val relSubdir = resolveRelativeSubdir(baseDir, src)
         val values =
             ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
                 put(
                     MediaStore.Downloads.RELATIVE_PATH,
                     Environment.DIRECTORY_DOWNLOADS + "/" + relSubdir,
                 )
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
-        val written = writeMediaStoreDownload(context.contentResolver, values, src)
-        return if (written) "Downloads/$relSubdir/$displayName" else src.absolutePath
+        val itemUri = writeMediaStoreDownload(context.contentResolver, values, src)
+        return if (itemUri != null) {
+            TransferFileItem(
+                label = "Downloads/$relSubdir/$displayName",
+                sizeBytes = size,
+                openUri = itemUri.toString(),
+                mimeType = mime,
+            )
+        } else {
+            TransferFileItem(
+                label = src.name,
+                sizeBytes = size,
+                openUri = FsendFileProvider.uriForFile(src).toString(),
+                mimeType = mime,
+            )
+        }
     }
 
     private fun writeMediaStoreDownload(
         resolver: ContentResolver,
         values: ContentValues,
         src: File,
-    ): Boolean {
+    ): Uri? {
         val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        if (itemUri == null) {
-            return false
+        if (itemUri != null) {
+            resolver.openOutputStream(itemUri)?.use { out ->
+                FileInputStream(src).use { input -> input.copyTo(out, COPY_BUFFER_BYTES) }
+            }
+            val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            resolver.update(itemUri, ready, null, null)
         }
-        resolver.openOutputStream(itemUri)?.use { out ->
-            FileInputStream(src).use { input -> input.copyTo(out, COPY_BUFFER_BYTES) }
-        }
-        val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-        resolver.update(itemUri, ready, null, null)
-        return true
+        return itemUri
     }
-
-    private fun queryDisplayName(resolver: ContentResolver, uri: Uri): String? =
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor
-            ->
-            val col = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (col >= 0 && cursor.moveToFirst()) cursor.getString(col) else null
-        }
 
     private fun uniqueTarget(dir: File, name: String): File {
         var candidate = File(dir, name)

@@ -8,11 +8,19 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
   <application android:allowBackup="false" android:extractNativeLibs="false" android:icon="@mipmap/ic_launcher" android:label="@string/app_name" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.FsendAndroid">
     <activity android:exported="true" android:launchMode="singleTop" android:name=".MainActivity" android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="fsend"/>
       </intent-filter>
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>
@@ -28,9 +36,11 @@
         <action android:name="dev.johnrinehart.fsend.ACTION_SEND_FILE"/>
         <action android:name="dev.johnrinehart.fsend.ACTION_SEND_TEXT"/>
         <action android:name="dev.johnrinehart.fsend.ACTION_RECEIVE"/>
+        <action android:name="dev.johnrinehart.fsend.ACTION_CONFIGURE_SERVER"/>
         <category android:name="android.intent.category.DEFAULT"/>
       </intent-filter>
     </activity>
+    <provider android:authorities="dev.johnrinehart.fsend.files" android:exported="false" android:grantUriPermissions="true" android:name=".FsendFileProvider"/>
     <service android:exported="false" android:foregroundServiceType="dataSync" android:label="@string/app_name" android:name=".TransferService"/>
   </application>
 </manifest>
