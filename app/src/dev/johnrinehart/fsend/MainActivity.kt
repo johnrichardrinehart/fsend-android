@@ -36,6 +36,7 @@ class MainActivity : Activity() {
         }
         views = MainViews(this, ::handleUiAction)
         setContentView(views.buildRoot(versionLabel))
+        views.refreshServerPasswordHint(ServerAuthStore.hasSavedPassword(this))
         views.render(TransferController.current(), sendTabSelected)
         applyIncomingIntent(intent)
     }
@@ -126,12 +127,15 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Select a file or enter text to send", Toast.LENGTH_SHORT).show()
             return
         }
+        val serverOverride = views.serverInput.text?.toString().orEmpty().trim()
+        val serverPw = consumeResolvedServerPassword(serverOverride)
         val req =
             SendRequest(
                 paths = stagedPaths,
                 text = if (stagedPaths.isEmpty()) textMsg else "",
                 password = views.passwordInput.text?.toString().orEmpty(),
-                server = views.serverInput.text?.toString().orEmpty().trim(),
+                server = serverOverride,
+                serverPassword = serverPw,
                 deviceName = Build.MODEL.orEmpty(),
                 localOnly = views.localOnlySwitch.isChecked,
             )
@@ -153,12 +157,15 @@ class MainActivity : Activity() {
         }
         val sessionId = TransferController.allocateSessionId()
         val destDir = File(File(filesDir, "received"), "session-$sessionId").apply { mkdirs() }
+        val serverOverride = views.serverInput.text?.toString().orEmpty().trim()
+        val serverPw = consumeResolvedServerPassword(serverOverride)
         val req =
             ReceiveRequest(
                 code = code,
                 destDir = destDir.absolutePath,
                 password = views.passwordInput.text?.toString().orEmpty(),
-                server = views.serverInput.text?.toString().orEmpty().trim(),
+                server = serverOverride,
+                serverPassword = serverPw,
                 deviceName = Build.MODEL.orEmpty(),
                 localOnly = views.localOnlySwitch.isChecked,
                 autoAccept = views.autoAcceptSwitch.isChecked,
@@ -208,7 +215,23 @@ class MainActivity : Activity() {
                 views.render(TransferController.current(), sendTabSelected)
                 if (cmd.code.isNotEmpty()) startReceiveSession()
             }
+            is IncomingCommand.ConfigureServer -> {
+                val ok = ServerAuthStore.importFromFileAndShred(this, cmd.passwordFile)
+                views.refreshServerPasswordHint(ServerAuthStore.hasSavedPassword(this))
+                val msg = if (ok) "Saved server password in KeyStore" else "Server password failed"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
         }
+    }
+
+    private fun consumeResolvedServerPassword(serverOverride: String): String {
+        val typed = views.serverPasswordInput.text?.toString().orEmpty()
+        val resolved = ServerAuthStore.resolveForTransfer(this, typed, serverOverride)
+        if (typed.isNotEmpty()) {
+            views.serverPasswordInput.setText("")
+            views.refreshServerPasswordHint(ServerAuthStore.hasSavedPassword(this))
+        }
+        return resolved
     }
 
     companion object {

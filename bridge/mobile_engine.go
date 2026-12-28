@@ -34,24 +34,26 @@ const (
 
 // MobileSendRequest configures one mobile send session.
 type MobileSendRequest struct {
-	Paths      []string `json:"paths,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Password   string   `json:"password,omitempty"`
-	Server     string   `json:"server,omitempty"`
-	DeviceName string   `json:"deviceName,omitempty"`
-	LocalOnly  bool     `json:"localOnly,omitempty"`
+	Paths          []string `json:"paths,omitempty"`
+	Text           string   `json:"text,omitempty"`
+	Password       string   `json:"password,omitempty"`
+	Server         string   `json:"server,omitempty"`
+	ServerPassword string   `json:"serverPassword,omitempty"`
+	DeviceName     string   `json:"deviceName,omitempty"`
+	LocalOnly      bool     `json:"localOnly,omitempty"`
 }
 
 // MobileReceiveRequest configures one mobile receive session.
 type MobileReceiveRequest struct {
-	Code       string `json:"code"`
-	DestDir    string `json:"destDir"`
-	Password   string `json:"password,omitempty"`
-	Server     string `json:"server,omitempty"`
-	DeviceName string `json:"deviceName,omitempty"`
-	LocalOnly  bool   `json:"localOnly,omitempty"`
-	AutoAccept bool   `json:"autoAccept,omitempty"`
-	Overwrite  bool   `json:"overwrite,omitempty"`
+	Code           string `json:"code"`
+	DestDir        string `json:"destDir"`
+	Password       string `json:"password,omitempty"`
+	Server         string `json:"server,omitempty"`
+	ServerPassword string `json:"serverPassword,omitempty"`
+	DeviceName     string `json:"deviceName,omitempty"`
+	LocalOnly      bool   `json:"localOnly,omitempty"`
+	AutoAccept     bool   `json:"autoAccept,omitempty"`
+	Overwrite      bool   `json:"overwrite,omitempty"`
 }
 
 // MobileEvent is serialized as JSON and delivered to the host UI listener.
@@ -189,25 +191,45 @@ func emitMobileEvent(cb MobileCallbacks, ev MobileEvent) {
 	cb.OnEvent(string(b))
 }
 
-func resolveMobileConfig(serverOverrideStr string) (*config.Config, error) {
+func resolveMobileConfig(serverOverrideStr, serverPasswordStr string) (*config.Config, error) {
 	trimmed := strings.TrimSpace(serverOverrideStr)
+	pw := strings.TrimRight(serverPasswordStr, "\r\n")
+	if addrPart, inlinePw, hasComma := strings.Cut(trimmed, ","); hasComma {
+		trimmed = strings.TrimSpace(addrPart)
+		if pw == "" {
+			pw = strings.TrimRight(inlinePw, "\r\n")
+		}
+	}
+	savedCfg, _ := config.Load()
+	savedServer := mobileDefaultServer
+	savedPw := ""
+	if savedCfg != nil {
+		if savedCfg.Server != "" {
+			savedServer = savedCfg.Server
+		}
+		savedPw = savedCfg.ServerPassword
+	}
 	if trimmed == "" {
-		cfg, _ := config.Load()
-		if cfg != nil && cfg.Server != "" {
-			return cfg, nil
+		if pw == "" {
+			pw = savedPw
 		}
 		return &config.Config{
-			SchemaVersion: config.SchemaVersion,
-			Server:        mobileDefaultServer,
+			SchemaVersion:  config.SchemaVersion,
+			Server:         savedServer,
+			ServerPassword: pw,
 		}, nil
 	}
 	s, err := normalizeServer(trimmed)
 	if err != nil {
 		return nil, err
 	}
+	if pw == "" && savedPw != "" && strings.EqualFold(serverHostname(s), serverHostname(savedServer)) {
+		pw = savedPw
+	}
 	return &config.Config{
-		SchemaVersion: config.SchemaVersion,
-		Server:        s,
+		SchemaVersion:  config.SchemaVersion,
+		Server:         s,
+		ServerPassword: pw,
 	}, nil
 }
 
@@ -220,7 +242,7 @@ func MobileRunSend(sessionID int64, reqJSON string, cb MobileCallbacks) error {
 	ctx, cleanup := registerMobileSession(sessionID)
 	defer cleanup()
 
-	cfg, err := resolveMobileConfig(req.Server)
+	cfg, err := resolveMobileConfig(req.Server, req.ServerPassword)
 	if err != nil {
 		return err
 	}
@@ -603,7 +625,7 @@ func MobileRunReceive(sessionID int64, reqJSON string, cb MobileCallbacks) error
 	ctx, cleanup := registerMobileSession(sessionID)
 	defer cleanup()
 
-	cfg, err := resolveMobileConfig(req.Server)
+	cfg, err := resolveMobileConfig(req.Server, req.ServerPassword)
 	if err != nil {
 		return err
 	}

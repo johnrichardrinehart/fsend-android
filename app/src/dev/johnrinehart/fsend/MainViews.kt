@@ -41,6 +41,7 @@ internal class MainViews(
     lateinit var localOnlySwitch: Switch
     lateinit var passwordInput: EditText
     lateinit var serverInput: EditText
+    lateinit var serverPasswordInput: EditText
     lateinit var offerCard: LinearLayout
     lateinit var offerDetailView: TextView
     lateinit var statusView: TextView
@@ -97,6 +98,16 @@ internal class MainViews(
             }
         ViewWidgets.applySystemBarInsets(scroll)
         return scroll
+    }
+
+    fun refreshServerPasswordHint(hasSaved: Boolean) {
+        val resId =
+            if (hasSaved) {
+                R.string.server_password_saved_hint
+            } else {
+                R.string.server_password_hint
+            }
+        serverPasswordInput.hint = activity.getString(resId)
     }
 
     fun updateSelectedFiles(directPaths: List<String>, pickedUris: List<Uri>) {
@@ -267,6 +278,12 @@ internal class MainViews(
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                 }
             addView(serverInput)
+            serverPasswordInput =
+                EditText(context).apply {
+                    hint = activity.getString(R.string.server_password_hint)
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
+            addView(serverPasswordInput)
         }
 
     private fun buildStatusSection(): LinearLayout =

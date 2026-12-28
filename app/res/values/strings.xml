@@ -22,5 +22,7 @@
   <string name="local_only">Local network only (--local, no server)</string>
   <string name="password_hint">Optional transfer password (--password)</string>
   <string name="server_hint">Custom server host:port (blank uses fsend.johnrinehart.dev:443)</string>
+  <string name="server_password_hint">Server password for fsend.johnrinehart.dev (saved in KeyStore)</string>
+  <string name="server_password_saved_hint">Server password saved in KeyStore (enter to replace)</string>
   <string name="status_idle">Idle</string>
 </resources>

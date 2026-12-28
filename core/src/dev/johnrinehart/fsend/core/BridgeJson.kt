@@ -7,6 +7,7 @@ data class SendRequest(
     val text: String = "",
     val password: String = "",
     val server: String = "",
+    val serverPassword: String = "",
     val deviceName: String = "",
     val localOnly: Boolean = false,
 )
@@ -16,6 +17,7 @@ data class ReceiveRequest(
     val destDir: String,
     val password: String = "",
     val server: String = "",
+    val serverPassword: String = "",
     val deviceName: String = "",
     val localOnly: Boolean = false,
     val autoAccept: Boolean = false,
@@ -74,6 +76,7 @@ object BridgeCodec {
         append("\"text\":").append(JsonWriter.quote(req.text)).append(',')
         append("\"password\":").append(JsonWriter.quote(req.password)).append(',')
         append("\"server\":").append(JsonWriter.quote(req.server)).append(',')
+        append("\"serverPassword\":").append(JsonWriter.quote(req.serverPassword)).append(',')
         append("\"deviceName\":").append(JsonWriter.quote(req.deviceName)).append(',')
         append("\"localOnly\":").append(req.localOnly)
         append('}')
@@ -85,6 +88,7 @@ object BridgeCodec {
         append("\"destDir\":").append(JsonWriter.quote(req.destDir)).append(',')
         append("\"password\":").append(JsonWriter.quote(req.password)).append(',')
         append("\"server\":").append(JsonWriter.quote(req.server)).append(',')
+        append("\"serverPassword\":").append(JsonWriter.quote(req.serverPassword)).append(',')
         append("\"deviceName\":").append(JsonWriter.quote(req.deviceName)).append(',')
         append("\"localOnly\":").append(req.localOnly).append(',')
         append("\"autoAccept\":").append(req.autoAccept).append(',')

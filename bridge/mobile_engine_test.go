@@ -20,6 +20,11 @@ import (
 
 func startLocalSignalingServer(t *testing.T) string {
 	t.Helper()
+	return startLocalSignalingServerWithPassword(t, "")
+}
+
+func startLocalSignalingServerWithPassword(t *testing.T, serverPassword string) string {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	udpConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -38,7 +43,10 @@ func startLocalSignalingServer(t *testing.T) string {
 		close(relayDone)
 	}()
 
-	srv := server.New(server.Config{Logger: logger}).WithRelay(relaySrv, udpAddr.Port)
+	srv := server.New(server.Config{
+		Logger:         logger,
+		ServerPassword: serverPassword,
+	}).WithRelay(relaySrv, udpAddr.Port)
 	go srv.StartJanitor(ctx)
 
 	ts := httptest.NewServer(srv.Handler())
@@ -63,12 +71,88 @@ func TestMobileValidateCode(t *testing.T) {
 	if MobileValidateCode("not-a-valid-code") {
 		t.Fatal("expected invalid code to fail validation")
 	}
-	cfg, err := resolveMobileConfig("")
+	cfg, err := resolveMobileConfig("", "")
 	if err != nil {
 		t.Fatalf("resolveMobileConfig: %v", err)
 	}
 	if cfg.EffectiveServer() != mobileDefaultServer {
 		t.Fatalf("default server = %q, want %q", cfg.EffectiveServer(), mobileDefaultServer)
+	}
+}
+
+func TestMobileServerPasswordGate(t *testing.T) {
+	dir := t.TempDir()
+	if err := MobileInit(filepath.Join(dir, "files"), filepath.Join(dir, "cache"), 0); err != nil {
+		t.Fatalf("MobileInit: %v", err)
+	}
+	const secret = "unit-test-server-password-32-chars"
+	srvAddr := startLocalSignalingServerWithPassword(t, secret)
+
+	codeCh := make(chan string, 1)
+	sendErrCh := make(chan error, 1)
+	sendReq, err := json.Marshal(MobileSendRequest{
+		Text:           "authenticated-relay-payload",
+		Server:         srvAddr,
+		ServerPassword: secret,
+		DeviceName:     "pixel-authed",
+	})
+	if err != nil {
+		t.Fatalf("Marshal sendReq: %v", err)
+	}
+	go func() {
+		sendErrCh <- MobileRunSend(301, string(sendReq), MobileCallbacks{
+			OnEvent: func(evJSON string) {
+				var ev MobileEvent
+				if uerr := json.Unmarshal([]byte(evJSON), &ev); uerr == nil && ev.Type == "code" {
+					codeCh <- ev.Code
+				}
+			},
+		})
+	}()
+
+	shareCode := <-codeCh
+
+	unauthReq, err := json.Marshal(MobileReceiveRequest{
+		Code:       shareCode,
+		DestDir:    filepath.Join(dir, "unauth-out"),
+		Server:     srvAddr,
+		DeviceName: "unauth-rx",
+		AutoAccept: true,
+	})
+	if err != nil {
+		t.Fatalf("Marshal unauthReq: %v", err)
+	}
+	if uerr := MobileRunReceive(302, string(unauthReq), MobileCallbacks{}); uerr == nil {
+		t.Fatal("expected unauthenticated receive to fail against password-gated server")
+	}
+
+	var gotText string
+	authReq, err := json.Marshal(MobileReceiveRequest{
+		Code:           shareCode,
+		DestDir:        filepath.Join(dir, "auth-out"),
+		Server:         srvAddr,
+		ServerPassword: secret,
+		DeviceName:     "auth-rx",
+		AutoAccept:     true,
+	})
+	if err != nil {
+		t.Fatalf("Marshal authReq: %v", err)
+	}
+	if aerr := MobileRunReceive(303, string(authReq), MobileCallbacks{
+		OnEvent: func(evJSON string) {
+			var ev MobileEvent
+			if uerr := json.Unmarshal([]byte(evJSON), &ev); uerr == nil && ev.Type == "done" {
+				gotText = ev.Text
+			}
+		},
+	}); aerr != nil {
+		t.Fatalf("authenticated MobileRunReceive: %v", aerr)
+	}
+	if serr := <-sendErrCh; serr != nil {
+		t.Fatalf("authenticated MobileRunSend: %v", serr)
+	}
+	if gotText != "authenticated-relay-payload" {
+		t.Fatalf("gotText = %q, want authenticated-relay-payload", gotText)
 	}
 }
 

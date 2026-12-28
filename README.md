@@ -23,8 +23,9 @@ BLAKE3-verified resume.
 - **`app/`** implements the Android UI, Share Sheet receiver (`ACTION_SEND` and
   `ACTION_SEND_MULTIPLE`), and `dataSync` Foreground Service (`WakeLock`,
   `WifiLock`, and `MulticastLock`). Transfers pair through
-  `fsend.johnrinehart.dev:443` by default and export received files to
-  `Downloads/fsend/` via `MediaStore.Downloads`.
+  `fsend.johnrinehart.dev:443` with an `AndroidKeyStore`-encrypted server
+  password and export received files to `Downloads/fsend/` via
+  `MediaStore.Downloads`.
 
 ## Build and Install
 

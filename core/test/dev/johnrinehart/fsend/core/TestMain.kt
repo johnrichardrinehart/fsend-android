@@ -22,6 +22,7 @@ private const val CLI_WAIT_SECONDS = 30L
 private const val SERVER_READY_ATTEMPTS = 50
 private const val SERVER_POLL_MS = 50L
 private const val SAMPLE_KIB_BYTES = 2048L
+private const val INTEROP_SERVER_SECRET = "interop-server-secret-0123456789abcdef"
 
 fun main() {
     testJsonCodec()
@@ -88,6 +89,8 @@ private fun runCliInteropSuite(fsendBin: String) {
     val relayPort = pickFreeUdpPort()
     val serverAddr = "http://127.0.0.1:$httpPort"
     val serverHome = File(workDir, "srv-home").apply { mkdirs() }
+    val pwFile =
+        File(workDir, "server-password.secret").apply { writeText("$INTEROP_SERVER_SECRET\n") }
     val serverProc =
         ProcessBuilder(fsendBin, "server")
             .apply {
@@ -96,14 +99,15 @@ private fun runCliInteropSuite(fsendBin: String) {
                 environment()["XDG_CACHE_HOME"] = File(serverHome, "cache").absolutePath
                 environment()["FSEND_SERVER_ADDR"] = "127.0.0.1:$httpPort"
                 environment()["FSEND_RELAY_ADDR"] = "127.0.0.1:$relayPort"
+                environment()["FSEND_SERVER_PASSWORD_FILE"] = pwFile.absolutePath
             }
             .redirectErrorStream(true)
             .start()
     try {
         waitForPort(httpPort)
-        verifyJniSendToCliReceive(fsendBin, serverAddr, workDir)
-        verifyCliSendToJniReceive(fsendBin, serverAddr, workDir)
-        verifyCliTextToJniReceive(fsendBin, serverAddr, workDir)
+        verifyJniSendToCliReceive(fsendBin, serverAddr, pwFile, workDir)
+        verifyCliSendToJniReceive(fsendBin, serverAddr, pwFile, workDir)
+        verifyCliTextToJniReceive(fsendBin, serverAddr, pwFile, workDir)
     } finally {
         serverProc.destroyForcibly()
         workDir.deleteRecursively()
@@ -126,7 +130,62 @@ private fun waitForPort(port: Int) {
     error("Timed out waiting for local fsend server on port $port")
 }
 
-private fun verifyJniSendToCliReceive(fsendBin: String, serverAddr: String, workDir: File) {
+private fun startAuthedCli(
+    fsendBin: String,
+    pwFile: File,
+    cliHome: File,
+    vararg args: String,
+): Process =
+    ProcessBuilder(listOf(fsendBin) + args)
+        .apply {
+            environment()["HOME"] = cliHome.absolutePath
+            environment()["XDG_CONFIG_HOME"] = File(cliHome, "cfg").absolutePath
+            environment()["XDG_CACHE_HOME"] = File(cliHome, "cache").absolutePath
+            environment()["FSEND_SERVER_PASSWORD_FILE"] = pwFile.absolutePath
+        }
+        .start()
+
+private fun readEmittedCode(proc: Process): String {
+    val reader = BufferedReader(InputStreamReader(proc.inputStream))
+    while (true) {
+        val line = reader.readLine() ?: break
+        val ev = BridgeCodec.decodeEvent(line)
+        if (ev.type == "code" && ev.code.isNotEmpty()) {
+            return ev.code
+        }
+    }
+    error("CLI sender did not emit JSON code event")
+}
+
+private fun assertUnauthenticatedRejected(code: String, serverAddr: String, workDir: File) {
+    val unauthDir = File(workDir, "jni-unauth").apply { mkdirs() }
+    val unauthErr =
+        NativeBridge.nativeRunReceive(
+            20L,
+            BridgeCodec.encodeReceiveRequest(
+                ReceiveRequest(
+                    code = code,
+                    destDir = unauthDir.absolutePath,
+                    server = serverAddr,
+                    deviceName = "android-unauth",
+                    autoAccept = true,
+                )
+            ),
+            object : NativeBridge.Callback {
+                override fun onEvent(eventJson: String) = Unit
+
+                override fun onAccept(offerJson: String): Boolean = true
+            },
+        )
+    assertTrue(unauthErr.isNotEmpty(), "Expected password-gated server to reject missing password")
+}
+
+private fun verifyJniSendToCliReceive(
+    fsendBin: String,
+    serverAddr: String,
+    pwFile: File,
+    workDir: File,
+) {
     val srcDir = File(workDir, "jni-send").apply { mkdirs() }
     val dstDir = File(workDir, "cli-recv").apply { mkdirs() }
     val payload = "kotlin-jni-to-fsend-cli-payload\n".repeat(PAYLOAD_REPEATS).encodeToByteArray()
@@ -137,18 +196,17 @@ private fun verifyJniSendToCliReceive(fsendBin: String, serverAddr: String, work
     val sendErrRef = AtomicReference<String>()
 
     val senderThread = Thread {
-        val reqJson =
-            BridgeCodec.encodeSendRequest(
-                SendRequest(
-                    paths = listOf(srcFile.absolutePath),
-                    server = serverAddr,
-                    deviceName = "android-test",
-                )
+        val req =
+            SendRequest(
+                paths = listOf(srcFile.absolutePath),
+                server = serverAddr,
+                serverPassword = INTEROP_SERVER_SECRET,
+                deviceName = "android-test",
             )
         val err =
             NativeBridge.nativeRunSend(
                 1L,
-                reqJson,
+                BridgeCodec.encodeSendRequest(req),
                 object : NativeBridge.Callback {
                     override fun onEvent(eventJson: String) {
                         val ev = BridgeCodec.decodeEvent(eventJson)
@@ -164,42 +222,38 @@ private fun verifyJniSendToCliReceive(fsendBin: String, serverAddr: String, work
         sendErrRef.set(err)
     }
     senderThread.start()
-    assertTrue(
-        codeLatch.await(CODE_WAIT_SECONDS, TimeUnit.SECONDS),
-        "Timed out waiting for JNI code",
-    )
+    assertTrue(codeLatch.await(CODE_WAIT_SECONDS, TimeUnit.SECONDS), "Timed out waiting for code")
     val code = assertNotNull(codeRef.get())
     assertTrue(NativeBridge.nativeValidateCode(code))
 
     val cliHome = File(workDir, "cli-home-1").apply { mkdirs() }
     val proc =
-        ProcessBuilder(
-                fsendBin,
-                "--server",
-                serverAddr,
-                "--yes",
-                "--quiet",
-                "--out",
-                dstDir.absolutePath,
-                code,
-            )
-            .apply {
-                environment()["HOME"] = cliHome.absolutePath
-                environment()["XDG_CONFIG_HOME"] = File(cliHome, "cfg").absolutePath
-                environment()["XDG_CACHE_HOME"] = File(cliHome, "cache").absolutePath
-            }
-            .redirectErrorStream(true)
-            .start()
-    val out = proc.inputStream.bufferedReader().readText()
+        startAuthedCli(
+            fsendBin,
+            pwFile,
+            cliHome,
+            "--server",
+            serverAddr,
+            "--yes",
+            "--quiet",
+            "--out",
+            dstDir.absolutePath,
+            code,
+        )
     assertTrue(proc.waitFor(CLI_WAIT_SECONDS, TimeUnit.SECONDS), "CLI receiver timed out")
-    assertEquals(0, proc.exitValue(), "CLI receiver failed: $out")
+    assertEquals(0, proc.exitValue())
 
     senderThread.join(TimeUnit.SECONDS.toMillis(CLI_WAIT_SECONDS))
     assertEquals("", sendErrRef.get())
     assertContentEquals(payload, File(dstDir, "from-android.bin").readBytes())
 }
 
-private fun verifyCliSendToJniReceive(fsendBin: String, serverAddr: String, workDir: File) {
+private fun verifyCliSendToJniReceive(
+    fsendBin: String,
+    serverAddr: String,
+    pwFile: File,
+    workDir: File,
+) {
     val srcDir = File(workDir, "cli-send").apply { mkdirs() }
     val dstDir = File(workDir, "jni-recv").apply { mkdirs() }
     val payload = "fsend-cli-to-kotlin-jni-payload\n".repeat(PAYLOAD_REPEATS).encodeToByteArray()
@@ -207,24 +261,10 @@ private fun verifyCliSendToJniReceive(fsendBin: String, serverAddr: String, work
 
     val cliHome = File(workDir, "cli-home-2").apply { mkdirs() }
     val proc =
-        ProcessBuilder(fsendBin, "--server", serverAddr, "--json", srcFile.absolutePath)
-            .apply {
-                environment()["HOME"] = cliHome.absolutePath
-                environment()["XDG_CONFIG_HOME"] = File(cliHome, "cfg").absolutePath
-                environment()["XDG_CACHE_HOME"] = File(cliHome, "cache").absolutePath
-            }
-            .start()
+        startAuthedCli(fsendBin, pwFile, cliHome, "--server", serverAddr, "--json", srcFile.path)
+    val resolvedCode = readEmittedCode(proc)
 
-    val reader = BufferedReader(InputStreamReader(proc.inputStream))
-    var shareCode: String? = null
-    while (shareCode == null) {
-        val line = reader.readLine() ?: break
-        val ev = BridgeCodec.decodeEvent(line)
-        if (ev.type == "code" && ev.code.isNotEmpty()) {
-            shareCode = ev.code
-        }
-    }
-    val resolvedCode = assertNotNull(shareCode, "CLI sender did not emit JSON code event")
+    assertUnauthenticatedRejected(resolvedCode, serverAddr, workDir)
 
     val sawOffer = AtomicReference<OfferSummary>()
     val reqJson =
@@ -233,6 +273,7 @@ private fun verifyCliSendToJniReceive(fsendBin: String, serverAddr: String, work
                 code = resolvedCode,
                 destDir = dstDir.absolutePath,
                 server = serverAddr,
+                serverPassword = INTEROP_SERVER_SECRET,
                 deviceName = "android-receiver",
                 autoAccept = false,
             )
@@ -257,29 +298,27 @@ private fun verifyCliSendToJniReceive(fsendBin: String, serverAddr: String, work
     assertContentEquals(payload, File(dstDir, "from-cli.bin").readBytes())
 }
 
-private fun verifyCliTextToJniReceive(fsendBin: String, serverAddr: String, workDir: File) {
+private fun verifyCliTextToJniReceive(
+    fsendBin: String,
+    serverAddr: String,
+    pwFile: File,
+    workDir: File,
+) {
     val dstDir = File(workDir, "jni-text-recv").apply { mkdirs() }
     val cliHome = File(workDir, "cli-home-3").apply { mkdirs() }
     val expectedText = "post-quantum wormhole greeting from fsend CLI"
     val proc =
-        ProcessBuilder(fsendBin, "--server", serverAddr, "--json", "--text", expectedText)
-            .apply {
-                environment()["HOME"] = cliHome.absolutePath
-                environment()["XDG_CONFIG_HOME"] = File(cliHome, "cfg").absolutePath
-                environment()["XDG_CACHE_HOME"] = File(cliHome, "cache").absolutePath
-            }
-            .start()
-
-    val reader = BufferedReader(InputStreamReader(proc.inputStream))
-    var shareCode: String? = null
-    while (shareCode == null) {
-        val line = reader.readLine() ?: break
-        val ev = BridgeCodec.decodeEvent(line)
-        if (ev.type == "code" && ev.code.isNotEmpty()) {
-            shareCode = ev.code
-        }
-    }
-    val resolvedCode = assertNotNull(shareCode)
+        startAuthedCli(
+            fsendBin,
+            pwFile,
+            cliHome,
+            "--server",
+            serverAddr,
+            "--json",
+            "--text",
+            expectedText,
+        )
+    val resolvedCode = readEmittedCode(proc)
     val gotText = AtomicReference("")
     val err =
         NativeBridge.nativeRunReceive(
@@ -289,6 +328,7 @@ private fun verifyCliTextToJniReceive(fsendBin: String, serverAddr: String, work
                     code = resolvedCode,
                     destDir = dstDir.absolutePath,
                     server = serverAddr,
+                    serverPassword = INTEROP_SERVER_SECRET,
                     deviceName = "android-text-rx",
                     autoAccept = true,
                 )

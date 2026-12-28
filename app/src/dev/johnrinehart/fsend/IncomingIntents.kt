@@ -83,12 +83,19 @@ internal sealed interface IncomingCommand {
         override val serverOverride: String?,
         override val localOnlyOverride: Boolean?,
     ) : IncomingCommand
+
+    data class ConfigureServer(
+        val passwordFile: String,
+        override val serverOverride: String?,
+        override val localOnlyOverride: Boolean?,
+    ) : IncomingCommand
 }
 
 internal object IncomingIntents {
     private const val ACTION_ADB_SEND_FILE = "dev.johnrinehart.fsend.ACTION_SEND_FILE"
     private const val ACTION_ADB_SEND_TEXT = "dev.johnrinehart.fsend.ACTION_SEND_TEXT"
     private const val ACTION_ADB_RECEIVE = "dev.johnrinehart.fsend.ACTION_RECEIVE"
+    private const val ACTION_ADB_CONFIGURE_SERVER = "dev.johnrinehart.fsend.ACTION_CONFIGURE_SERVER"
 
     fun parse(incoming: Intent?): IncomingCommand? {
         val action = incoming?.action ?: return null
@@ -115,6 +122,10 @@ internal object IncomingIntents {
                 val autoAccept = incoming.getBooleanExtra("auto_accept", true)
                 IncomingCommand.StartReceive(code, autoAccept, server, localOnly)
             }
+            ACTION_ADB_CONFIGURE_SERVER ->
+                incoming.getStringExtra("password_file")?.takeIf(String::isNotEmpty)?.let { file ->
+                    IncomingCommand.ConfigureServer(file, server, localOnly)
+                }
             else -> null
         }
     }
