@@ -48,5 +48,4 @@
   <string name="password_hint">Optional passphrase</string>
   <string name="server_hint">fsend.johnrinehart.dev:443 (default)</string>
   <string name="server_password_hint">Server password</string>
-  <string name="server_password_saved_hint">Replace saved password</string>
 </resources>

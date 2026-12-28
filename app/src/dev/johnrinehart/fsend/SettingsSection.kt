@@ -1,8 +1,9 @@
 package dev.johnrinehart.fsend
 
 import android.app.Activity
-import android.graphics.Typeface
 import android.text.InputType
+import android.text.method.PasswordTransformationMethod
+import android.text.method.SingleLineTransformationMethod
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
@@ -32,7 +33,8 @@ internal class SettingsSection(
         }
 
     fun syncFromStore() {
-        val savedPw = ServerAuthStore.hasSavedPassword(activity)
+        val savedSecret = ServerAuthStore.load(activity)
+        val savedPw = savedSecret.isNotEmpty()
         val savedSrv = AppPrefs.loadServer(activity)
         if (serverInput.text.isNullOrEmpty() && savedSrv.isNotEmpty()) {
             serverInput.setText(savedSrv)
@@ -54,11 +56,10 @@ internal class SettingsSection(
                 dotColor = if (savedPw) palette.okDot else palette.warnDot,
             ),
         )
-        serverPasswordWell.setPlaceholder(
-            activity.getString(
-                if (savedPw) R.string.server_password_saved_hint else R.string.server_password_hint
-            )
-        )
+        passwordVisible = false
+        serverPasswordInput.setText(savedSecret)
+        applyPasswordTransformation()
+        serverPasswordWell.setPlaceholder(activity.getString(R.string.server_password_hint))
     }
 
     private fun buildRelayAuthCard(): LinearLayout =
@@ -148,7 +149,6 @@ internal class SettingsSection(
                 ) {
                     val srv = serverInput.text?.toString().orEmpty().trim()
                     val pw = serverPasswordInput.text?.toString().orEmpty()
-                    serverPasswordInput.setText("")
                     dispatch(UiAction.SaveServerConfig(srv, pw))
                 },
                 UiLayout.weightedRowParams(activity, endGap = true),
@@ -224,16 +224,26 @@ internal class SettingsSection(
         }
 
     private fun togglePasswordVisibility() {
-        passwordVisible = !passwordVisible
-        val variation =
-            if (passwordVisible) {
-                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            } else {
-                InputType.TYPE_TEXT_VARIATION_PASSWORD
+        if (serverPasswordInput.text.isNullOrEmpty()) {
+            val savedSecret = ServerAuthStore.load(activity)
+            if (savedSecret.isNotEmpty()) {
+                serverPasswordInput.setText(savedSecret)
             }
-        serverPasswordInput.inputType = InputType.TYPE_CLASS_TEXT or variation
-        serverPasswordInput.typeface = Typeface.SANS_SERIF
-        serverPasswordInput.setSelection(serverPasswordInput.text?.length ?: 0)
+        }
+        passwordVisible = !passwordVisible
+        applyPasswordTransformation()
+    }
+
+    private fun applyPasswordTransformation() {
+        val cursor = serverPasswordInput.selectionEnd.coerceAtLeast(0)
+        serverPasswordInput.transformationMethod =
+            if (passwordVisible) {
+                SingleLineTransformationMethod.getInstance()
+            } else {
+                PasswordTransformationMethod.getInstance()
+            }
+        val len = serverPasswordInput.text?.length ?: 0
+        serverPasswordInput.setSelection(cursor.coerceIn(0, len))
         revealPasswordBtn.text =
             activity.getString(if (passwordVisible) R.string.hide_action else R.string.show_action)
     }

@@ -10,8 +10,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.Editable
+import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.method.PasswordTransformationMethod
+import android.text.method.SingleLineTransformationMethod
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -422,19 +425,27 @@ internal object UiInputs {
     ): EditText =
         EditText(context).apply {
             contentDescription = spec.placeholder
-            inputType = spec.inputBits
-            textSize = spec.textSp
-            typeface = spec.typeface
-            letterSpacing = spec.tracking
-            setTextColor(palette.textPrimary)
-            background = null
-            setPadding(0, vpad, 0, vpad)
             if (spec.multiline) {
                 minLines = spec.minLines
                 gravity = Gravity.TOP or Gravity.START
             } else {
                 isSingleLine = true
             }
+            inputType = spec.inputBits
+            textSize = spec.textSp
+            typeface = spec.typeface
+            letterSpacing = spec.tracking
+            val isPassword =
+                (spec.inputBits and InputType.TYPE_MASK_VARIATION) ==
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+            if (isPassword) {
+                transformationMethod = PasswordTransformationMethod.getInstance()
+            } else if (!spec.multiline) {
+                transformationMethod = SingleLineTransformationMethod.getInstance()
+            }
+            setTextColor(palette.textPrimary)
+            background = null
+            setPadding(0, vpad, 0, vpad)
             addTextChangedListener(
                 object : TextWatcher {
                     override fun beforeTextChanged(
