@@ -63,8 +63,9 @@ internal class SendTabViews(
 
     fun render(snap: TransferSnapshot, visible: Boolean) {
         root.visibility = if (visible) View.VISIBLE else View.GONE
+        val sendActive = snap.active && snap.isSend
         sendPrimaryBtn.text =
-            activity.getString(if (snap.active) R.string.cancel_transfer else R.string.start_send)
+            activity.getString(if (sendActive) R.string.cancel_transfer else R.string.start_send)
         if (snap.shareCode.isEmpty() || !visible) {
             codeCard.visibility = View.GONE
             return
@@ -251,10 +252,9 @@ internal class ReceiveTabViews(
 
     fun render(snap: TransferSnapshot, visible: Boolean) {
         root.visibility = if (visible) View.VISIBLE else View.GONE
+        val recvActive = snap.active && !snap.isSend
         recvPrimaryBtn.text =
-            activity.getString(
-                if (snap.active) R.string.cancel_transfer else R.string.start_receive
-            )
+            activity.getString(if (recvActive) R.string.cancel_transfer else R.string.start_receive)
         val offer: OfferSummary? = snap.pendingOffer
         if (offer != null && visible) {
             offerCard.visibility = View.VISIBLE

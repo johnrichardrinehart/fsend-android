@@ -88,14 +88,18 @@ internal object ServerAuthStore {
         return try {
             val rawBytes = file.readBytes()
             val secret = trimTrailingNewlines(String(rawBytes, StandardCharsets.UTF_8))
+            val byteLen = rawBytes.size
             rawBytes.fill(0)
-            file.writeBytes(ByteArray(rawBytes.size))
+            runCatching {
+                file.setWritable(true)
+                file.writeBytes(ByteArray(byteLen))
+            }
             file.delete()
             if (secret.isEmpty()) {
                 false
             } else {
                 save(context, secret)
-                true
+                hasSavedPassword(context)
             }
         } catch (_: IOException) {
             file.delete()

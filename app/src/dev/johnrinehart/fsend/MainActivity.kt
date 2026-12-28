@@ -221,13 +221,13 @@ internal class SessionCoordinator(
             Intent(activity, TransferService::class.java).setAction(TransferService.ACTION_CANCEL)
         when (action) {
             UiAction.PrimarySend ->
-                if (TransferController.current().active) {
+                if (TransferController.current().let { it.active && it.isSend }) {
                     activity.startService(cancelIntent)
                 } else {
                     startSendSession()
                 }
             UiAction.PrimaryReceive ->
-                if (TransferController.current().active) {
+                if (TransferController.current().let { it.active && !it.isSend }) {
                     activity.startService(cancelIntent)
                 } else {
                     startReceiveSession()

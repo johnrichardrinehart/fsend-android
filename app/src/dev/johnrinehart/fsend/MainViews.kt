@@ -125,7 +125,7 @@ internal class MainViews(
     }
 
     private fun renderStatusCard(snap: TransferSnapshot, activeTab: AppTab) {
-        if (activeTab == AppTab.SETTINGS || snap.phase == "idle") {
+        if (!SnapshotFormatter.tabOwnsSession(snap, activeTab)) {
             statusCard.visibility = View.GONE
             return
         }
@@ -140,27 +140,29 @@ internal class MainViews(
         if (snap.active && snap.totalBytes > 0L) {
             progressBar.progress = ((snap.bytesDone * PROGRESS_MAX) / snap.totalBytes).toInt()
         }
-
-        val displayItems = if (snap.isSend) snap.sentItems else snap.savedItems
-        val sig = "${snap.sessionId}:${snap.phase}:${displayItems.joinToString { it.openUri }}"
-        if (sig != lastFileRenderSig) {
-            lastFileRenderSig = sig
-            completedFilesBox.removeAllViews()
-            if (snap.phase == "completed") {
-                for (item in displayItems) {
-                    val row =
-                        UiButtons.buildFileRow(activity, palette, item) {
-                            dispatch(UiAction.OpenFile(it))
-                        }
-                    completedFilesBox.addView(row, UiLayout.topGapParams(activity, SMALL_GAP_DP))
-                }
-            }
-        }
+        syncCompletedFileRows(snap)
 
         val textBody = SnapshotFormatter.formatResultText(snap)
         resultTextView.text = textBody
         resultTextView.visibility = if (textBody.isNotEmpty()) View.VISIBLE else View.GONE
         copyTextBtn.visibility = if (snap.receivedText.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun syncCompletedFileRows(snap: TransferSnapshot) {
+        val displayItems = if (snap.isSend) snap.sentItems else snap.savedItems
+        val sig = "${snap.sessionId}:${snap.phase}:${displayItems.joinToString { it.openUri }}"
+        if (sig == lastFileRenderSig) return
+        lastFileRenderSig = sig
+        completedFilesBox.removeAllViews()
+        if (snap.phase == "completed") {
+            for (item in displayItems) {
+                val row =
+                    UiButtons.buildFileRow(activity, palette, item) {
+                        dispatch(UiAction.OpenFile(it))
+                    }
+                completedFilesBox.addView(row, UiLayout.topGapParams(activity, SMALL_GAP_DP))
+            }
+        }
     }
 
     private fun buildTopHeader(hpad: Int): LinearLayout {
@@ -269,6 +271,11 @@ internal class MainViews(
 }
 
 internal object SnapshotFormatter {
+    fun tabOwnsSession(snap: TransferSnapshot, activeTab: AppTab): Boolean =
+        snap.phase != "idle" &&
+            ((activeTab == AppTab.SEND && snap.isSend) ||
+                (activeTab == AppTab.RECEIVE && !snap.isSend))
+
     fun formatOffer(offer: OfferSummary): String {
         val kind = if (offer.isText) "text snippet" else "${offer.fileCount} file(s)"
         val size = BridgeCodec.formatBytes(offer.totalBytes)
