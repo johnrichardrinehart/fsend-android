@@ -170,14 +170,6 @@ internal class SendTabViews(
         UiComponents.surfaceCard(activity, palette).apply {
             visibility = View.GONE
             gravity = Gravity.CENTER_HORIZONTAL
-            addView(
-                UiLayout.boldLabel(
-                    activity,
-                    palette,
-                    activity.getString(R.string.ready_to_pair_title),
-                    CARD_TITLE_SP,
-                )
-            )
             val qrPad = UiComponents.dp(activity, GAP_DP)
             qrImageView =
                 ImageView(activity).apply {
@@ -185,10 +177,9 @@ internal class SendTabViews(
                     setPadding(qrPad, qrPad, qrPad, qrPad)
                     layoutParams =
                         LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                            )
-                            .apply { topMargin = UiComponents.dp(activity, GAP_DP) }
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
                     setOnClickListener { dispatch(UiAction.ShowFullscreenQr) }
                 }
             addView(qrImageView)
@@ -202,55 +193,29 @@ internal class SendTabViews(
                     )
                     .apply { setPadding(0, qrPad, 0, qrPad) }
             )
-            shareCodeView = buildShareCodePill().also(::addView)
-            addView(buildCodeActionsRow())
-        }
-
-    private fun buildShareCodePill(): TextView =
-        UiLayout.boldLabel(activity, palette, "", CODE_SP).apply {
-            typeface = Typeface.MONOSPACE
-            letterSpacing = CODE_TRACKING
-            gravity = Gravity.CENTER
-            setTextIsSelectable(true)
-            background =
-                UiComponents.roundedBg(
-                    activity,
-                    palette.inputWell,
-                    CODE_PILL_RADIUS_DP,
-                    palette.outlineStrong,
-                )
-            val hpad = UiComponents.dp(activity, CODE_HPAD_DP)
-            val vpad = UiComponents.dp(activity, GAP_DP)
-            setPadding(hpad, vpad, hpad, vpad)
-        }
-
-    private fun buildCodeActionsRow(): LinearLayout =
-        LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = UiLayout.topGapParams(activity)
+            shareCodeView =
+                UiLayout.boldLabel(activity, palette, "", CODE_SP).apply {
+                    typeface = Typeface.MONOSPACE
+                    letterSpacing = CODE_TRACKING
+                    setTextIsSelectable(true)
+                }
             addView(
-                UiButtons.tonal(activity, palette, activity.getString(R.string.copy_code)) {
+                UiButtons.copyableCodeField(activity, palette, shareCodeView) {
                     dispatch(UiAction.CopyText("fsend code", shareCodeView.text.toString()))
                 },
-                UiLayout.weightedRowParams(activity, endGap = true),
-            )
-            addView(
-                UiButtons.outlined(activity, palette, activity.getString(R.string.share_code)) {
-                    dispatch(UiAction.ShareCode(shareCodeView.text.toString()))
-                },
-                UiLayout.weightedRowParams(activity),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
             )
         }
 
     companion object {
-        private const val CARD_TITLE_SP = 17f
-        private const val CODE_SP = 22f
+        private const val CODE_SP = 19.5f
         private const val CODE_TRACKING = 0.04f
         private const val CAPTION_SP = 12.5f
         private const val QR_PREVIEW_DP = 216
-        private const val QR_RADIUS_DP = 18f
-        private const val CODE_PILL_RADIUS_DP = 14f
-        private const val CODE_HPAD_DP = 20
+        private const val QR_RADIUS_DP = 16f
         private const val GAP_DP = 10
         private const val SMALL_GAP_DP = 6
         private const val ACTION_GAP_DP = 16
@@ -419,7 +384,11 @@ internal class ReceiveTabViews(
                         edit.setSelection(res.cursor.coerceIn(0, s.length))
                         formatting = false
                     }
-                    updateValidationFeedback(s.toString())
+                    val currentText = s.toString()
+                    updateValidationFeedback(currentText)
+                    if (currentText.isNotEmpty()) {
+                        dispatch(UiAction.ReceiveCodeChanged(currentText))
+                    }
                 }
             }
         )
@@ -519,16 +488,11 @@ internal class BottomNavViews(
             val selected = slot.tab == activeTab
             slot.pill.background =
                 if (selected) {
-                    UiComponents.roundedBg(
-                        activity,
-                        palette.navPill,
-                        NAV_PILL_RADIUS_DP,
-                        palette.navPillBorder,
-                    )
+                    UiComponents.roundedBg(activity, palette.navPill, NAV_PILL_RADIUS_DP)
                 } else {
                     null
                 }
-            slot.icon.setTint(if (selected) palette.onPrimary else palette.textMuted)
+            slot.icon.setTint(if (selected) palette.accentIcon else palette.textMuted)
             slot.label.setTextColor(if (selected) palette.textPrimary else palette.textMuted)
         }
     }

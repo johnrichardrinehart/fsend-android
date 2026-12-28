@@ -131,8 +131,18 @@ internal class SessionCoordinator(
             is UiAction.OpenFile -> ActivityPlatform.openFileItem(activity, action.item)
             is UiAction.CopyText ->
                 ActivityPlatform.copyToClipboard(activity, action.labelText, action.value)
-            is UiAction.ShareCode -> ActivityPlatform.sharePlainText(activity, action.code)
-            UiAction.ShowFullscreenQr -> showFullscreenQr()
+            is UiAction.ReceiveCodeChanged -> clearOppositeSide(enteringSend = false)
+            UiAction.ShowFullscreenQr -> {
+                val snap = TransferController.current()
+                if (snap.qrUri.isNotEmpty() && snap.shareCode.isNotEmpty()) {
+                    QrBitmaps.showFullscreenDialog(
+                        activity,
+                        views.palette,
+                        snap.qrUri,
+                        snap.shareCode,
+                    )
+                }
+            }
             UiAction.OpenQrScanner -> activity.requestCameraForQr()
             UiAction.PasteCode ->
                 ActivityPlatform.readClipboardText(activity)
@@ -142,6 +152,7 @@ internal class SessionCoordinator(
     }
 
     fun onPickedDocuments(data: Intent) {
+        clearOppositeSide(enteringSend = true)
         pickedUris.clear()
         directPaths.clear()
         val clip = data.clipData
@@ -165,6 +176,7 @@ internal class SessionCoordinator(
         cmd.localOnlyOverride?.let { transientLocalOverride = it }
         when (cmd) {
             is IncomingCommand.StageUris -> {
+                clearOppositeSide(enteringSend = true)
                 activeTab = AppTab.SEND
                 pickedUris.clear()
                 directPaths.clear()
@@ -175,6 +187,7 @@ internal class SessionCoordinator(
                 views.render(TransferController.current(), activeTab)
             }
             is IncomingCommand.StageText -> {
+                clearOppositeSide(enteringSend = true)
                 activeTab = AppTab.SEND
                 pickedUris.clear()
                 directPaths.clear()
@@ -183,6 +196,7 @@ internal class SessionCoordinator(
                 if (cmd.autoStart) startSendSession()
             }
             is IncomingCommand.SendDirectPath -> {
+                clearOppositeSide(enteringSend = true)
                 activeTab = AppTab.SEND
                 pickedUris.clear()
                 directPaths.clear()
@@ -192,6 +206,7 @@ internal class SessionCoordinator(
                 startSendSession()
             }
             is IncomingCommand.StartReceive -> {
+                clearOppositeSide(enteringSend = false)
                 activeTab = AppTab.RECEIVE
                 views.receiveTab.recvCodeInput.setText(cmd.code)
                 views.render(TransferController.current(), activeTab)
@@ -237,14 +252,8 @@ internal class SessionCoordinator(
         }
     }
 
-    private fun showFullscreenQr() {
-        val snap = TransferController.current()
-        if (snap.qrUri.isNotEmpty() && snap.shareCode.isNotEmpty()) {
-            QrBitmaps.showFullscreenDialog(activity, views.palette, snap.qrUri, snap.shareCode)
-        }
-    }
-
     private fun onScannedQr(target: QrShareTarget) {
+        clearOppositeSide(enteringSend = false)
         activeTab = AppTab.RECEIVE
         if (target.server.isNotEmpty()) transientServerOverride = target.server
         if (target.localOnly) transientLocalOverride = true
@@ -262,7 +271,36 @@ internal class SessionCoordinator(
         Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
     }
 
+    private fun clearOppositeSide(enteringSend: Boolean) {
+        val snap = TransferController.current()
+        val oppositeActiveOrPopulated =
+            if (enteringSend) {
+                !snap.isSend && (snap.active || snap.phase != "idle")
+            } else {
+                snap.isSend && (snap.active || snap.shareCode.isNotEmpty() || snap.phase != "idle")
+            }
+        if (oppositeActiveOrPopulated) {
+            val activeId = TransferController.resetToIdle()
+            if (activeId != 0L) {
+                activity.startService(
+                    Intent(activity, TransferService::class.java)
+                        .setAction(TransferService.ACTION_CANCEL)
+                        .putExtra(TransferService.EXTRA_SESSION_ID, activeId)
+                )
+            }
+        }
+        if (enteringSend) {
+            if (!views.receiveTab.recvCodeInput.text.isNullOrEmpty()) {
+                views.receiveTab.recvCodeInput.setText("")
+            }
+            if (!views.receiveTab.recvPasswordInput.text.isNullOrEmpty()) {
+                views.receiveTab.recvPasswordInput.setText("")
+            }
+        }
+    }
+
     private fun startSendSession() {
+        clearOppositeSide(enteringSend = true)
         val sessionId = TransferController.allocateSessionId()
         val textMsg = views.sendTab.sendTextInput.text?.toString().orEmpty()
         val batch =
@@ -324,6 +362,7 @@ internal class SessionCoordinator(
             Toast.makeText(activity, "Enter a valid fsend share code", Toast.LENGTH_SHORT).show()
             return
         }
+        clearOppositeSide(enteringSend = false)
         val sessionId = TransferController.allocateSessionId()
         val destDir =
             File(File(activity.filesDir, "received"), "session-$sessionId").apply { mkdirs() }

@@ -4,18 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
 import android.view.WindowInsetsController
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 internal enum class Glyph {
@@ -27,25 +21,22 @@ internal enum class Glyph {
     UPLOAD_DOC,
     LOCK,
     SHIELD,
+    COPY,
 }
 
 internal data class ThemePalette(
     val isDark: Boolean,
     val bg: Int,
     val navBg: Int,
-    val glowCenter: Int,
     val surface: Int,
     val surfaceHigh: Int,
     val inputWell: Int,
-    val primaryStart: Int,
-    val primaryEnd: Int,
     val primary: Int,
     val onPrimary: Int,
     val tonal: Int,
     val onTonal: Int,
+    val accentIcon: Int,
     val navPill: Int,
-    val navPillBorder: Int,
-    val badgeHalo: Int,
     val outline: Int,
     val outlineStrong: Int,
     val focusOutline: Int,
@@ -84,106 +75,58 @@ internal data class ThemePalette(
         private fun darkPalette(): ThemePalette =
             ThemePalette(
                 isDark = true,
-                bg = 0xFF0B0D14.toInt(),
-                navBg = 0xFF0D1019.toInt(),
-                glowCenter = 0x265856EB,
-                surface = 0xFF121623.toInt(),
-                surfaceHigh = 0xFF161C2E.toInt(),
-                inputWell = 0xFF0D101A.toInt(),
-                primaryStart = 0xFF5558E8.toInt(),
-                primaryEnd = 0xFF8B5CF6.toInt(),
-                primary = 0xFF6C63F2.toInt(),
+                bg = 0xFF0E1013.toInt(),
+                navBg = 0xFF121519.toInt(),
+                surface = 0xFF16191F.toInt(),
+                surfaceHigh = 0xFF1D2129.toInt(),
+                inputWell = 0xFF101216.toInt(),
+                primary = 0xFF2563EB.toInt(),
                 onPrimary = 0xFFFFFFFF.toInt(),
-                tonal = 0xFF1D2440.toInt(),
-                onTonal = 0xFFE2E8FF.toInt(),
-                navPill = 0xFF232952.toInt(),
-                navPillBorder = 0xFF424B8A.toInt(),
-                badgeHalo = 0x2E6366F1,
-                outline = 0xFF232B42.toInt(),
-                outlineStrong = 0xFF2C3758.toInt(),
-                focusOutline = 0xFF6366F1.toInt(),
-                hairline = 0xFF1A2033.toInt(),
-                textPrimary = 0xFFF4F6FC.toInt(),
-                textMuted = 0xFF8692B2.toInt(),
-                okBg = 0xFF0E2922.toInt(),
+                tonal = 0xFF1C2432.toInt(),
+                onTonal = 0xFFDCE6F7.toInt(),
+                accentIcon = 0xFF60A5FA.toInt(),
+                navPill = 0xFF1F2736.toInt(),
+                outline = 0xFF252A33.toInt(),
+                outlineStrong = 0xFF303743.toInt(),
+                focusOutline = 0xFF3B82F6.toInt(),
+                hairline = 0xFF1D2129.toInt(),
+                textPrimary = 0xFFF1F3F5.toInt(),
+                textMuted = 0xFF8B93A1.toInt(),
+                okBg = 0xFF0F261E.toInt(),
                 okFg = 0xFF6EE7B7.toInt(),
                 okDot = 0xFF10B981.toInt(),
-                warnBg = 0xFF14192B.toInt(),
-                warnFg = 0xFFD0D8F0.toInt(),
-                warnDot = 0xFF818CF8.toInt(),
+                warnBg = 0xFF1A1E26.toInt(),
+                warnFg = 0xFFD0D5DD.toInt(),
+                warnDot = 0xFF60A5FA.toInt(),
             )
 
         private fun lightPalette(): ThemePalette =
             ThemePalette(
                 isDark = false,
-                bg = 0xFFF5F7FC.toInt(),
+                bg = 0xFFF5F6F8.toInt(),
                 navBg = 0xFFFFFFFF.toInt(),
-                glowCenter = 0x164F46E5,
                 surface = 0xFFFFFFFF.toInt(),
-                surfaceHigh = 0xFFF0F3FC.toInt(),
-                inputWell = 0xFFF6F8FD.toInt(),
-                primaryStart = 0xFF4F46E5.toInt(),
-                primaryEnd = 0xFF7C3AED.toInt(),
-                primary = 0xFF4F46E5.toInt(),
+                surfaceHigh = 0xFFEEF1F5.toInt(),
+                inputWell = 0xFFF7F8FA.toInt(),
+                primary = 0xFF1D4ED8.toInt(),
                 onPrimary = 0xFFFFFFFF.toInt(),
-                tonal = 0xFFE4E9FF.toInt(),
-                onTonal = 0xFF242A6E.toInt(),
-                navPill = 0xFFE4E9FF.toInt(),
-                navPillBorder = 0xFFC7D2FE.toInt(),
-                badgeHalo = 0x224F46E5,
-                outline = 0xFFDCE2F0.toInt(),
-                outlineStrong = 0xFFC7D0E8.toInt(),
-                focusOutline = 0xFF4F46E5.toInt(),
-                hairline = 0xFFE2E8F4.toInt(),
-                textPrimary = 0xFF0F172A.toInt(),
-                textMuted = 0xFF5B6682.toInt(),
+                tonal = 0xFFE3ECFB.toInt(),
+                onTonal = 0xFF17327A.toInt(),
+                accentIcon = 0xFF1D4ED8.toInt(),
+                navPill = 0xFFE5EDFC.toInt(),
+                outline = 0xFFD9DEE7.toInt(),
+                outlineStrong = 0xFFC5CDD9.toInt(),
+                focusOutline = 0xFF2563EB.toInt(),
+                hairline = 0xFFE3E7EE.toInt(),
+                textPrimary = 0xFF10141A.toInt(),
+                textMuted = 0xFF5D6675.toInt(),
                 okBg = 0xFFDCFCE7.toInt(),
                 okFg = 0xFF065F46.toInt(),
                 okDot = 0xFF10B981.toInt(),
-                warnBg = 0xFFEEF2FF.toInt(),
-                warnFg = 0xFF312E81.toInt(),
-                warnDot = 0xFF6366F1.toInt(),
+                warnBg = 0xFFEFF3F8.toInt(),
+                warnFg = 0xFF1F2937.toInt(),
+                warnDot = 0xFF2563EB.toInt(),
             )
-    }
-}
-
-internal class AtmosphericBackdropDrawable(private val palette: ThemePalette) : Drawable() {
-    private val bgPaint = Paint().apply { color = palette.bg }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var cachedW = 0
-
-    override fun draw(canvas: Canvas) {
-        val b = bounds
-        val w = b.width()
-        if (w > 0 && w != cachedW) {
-            cachedW = w
-            val radius = max(1f, w * GLOW_RADIUS_FACTOR)
-            glowPaint.shader =
-                RadialGradient(
-                    w * HALF,
-                    w * GLOW_CENTER_Y_FACTOR,
-                    radius,
-                    intArrayOf(palette.glowCenter, 0x00000000),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-        }
-        canvas.drawRect(b, bgPaint)
-        if (w > 0) {
-            canvas.drawRect(b, glowPaint)
-        }
-    }
-
-    override fun setAlpha(alpha: Int) = Unit
-
-    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-
-    @Deprecated("Deprecated in Android SDK") override fun getOpacity(): Int = PixelFormat.OPAQUE
-
-    companion object {
-        private const val HALF = 0.5f
-        private const val GLOW_CENTER_Y_FACTOR = 0.42f
-        private const val GLOW_RADIUS_FACTOR = 0.72f
     }
 }
 
@@ -228,6 +171,7 @@ internal class VectorIconView(
             Glyph.UPLOAD_DOC -> drawFileDoc(canvas, w, h, withArrow = true)
             Glyph.LOCK -> drawLock(canvas, w, h)
             Glyph.SHIELD -> drawShield(canvas, w, h)
+            Glyph.COPY -> drawCopySheets(canvas, w, h)
         }
     }
 
@@ -303,10 +247,8 @@ internal class VectorIconView(
     private fun drawLock(canvas: Canvas, w: Float, h: Float) {
         val bodyTop = h * LOCK_BODY_TOP
         val bodyBot = h * (1f - INSET_FRAC)
-        val bodyLeft = w * DOC_LEFT
-        val bodyRight = w * DOC_RIGHT
         val rad = w * KNOB_FRAC
-        rect.set(bodyLeft, bodyTop, bodyRight, bodyBot)
+        rect.set(w * DOC_LEFT, bodyTop, w * DOC_RIGHT, bodyBot)
         canvas.drawRoundRect(rect, rad, rad, strokePaint)
         val shackleW = w * LOCK_SHACKLE_HALF
         val cx = w * HALF
@@ -325,6 +267,17 @@ internal class VectorIconView(
         path.quadTo(p, h - p, p, h * HALF)
         path.lineTo(p, h * ROW1_FRAC)
         path.close()
+        canvas.drawPath(path, strokePaint)
+    }
+
+    private fun drawCopySheets(canvas: Canvas, w: Float, h: Float) {
+        val rad = w * KNOB_FRAC
+        rect.set(w * COPY_FRONT_MIN, h * COPY_FRONT_MIN, w * COPY_MAX, h * COPY_MAX)
+        canvas.drawRoundRect(rect, rad, rad, strokePaint)
+        path.reset()
+        path.moveTo(w * COPY_BACK_STOP, h * COPY_MIN)
+        path.lineTo(w * COPY_MIN, h * COPY_MIN)
+        path.lineTo(w * COPY_MIN, h * COPY_BACK_STOP)
         canvas.drawPath(path, strokePaint)
     }
 
@@ -350,6 +303,10 @@ internal class VectorIconView(
         private const val DOC_ARROW_WING = 0.11f
         private const val LOCK_BODY_TOP = 0.46f
         private const val LOCK_SHACKLE_HALF = 0.16f
+        private const val COPY_MIN = 0.18f
+        private const val COPY_FRONT_MIN = 0.34f
+        private const val COPY_BACK_STOP = 0.68f
+        private const val COPY_MAX = 0.84f
         private const val ARC_START_UP = 180f
         private const val ARC_SWEEP_HALF = 180f
     }

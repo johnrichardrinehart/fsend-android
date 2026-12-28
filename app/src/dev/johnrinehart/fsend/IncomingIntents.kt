@@ -27,7 +27,7 @@ internal sealed interface UiAction {
 
     data class CopyText(val labelText: String, val value: String) : UiAction
 
-    data class ShareCode(val code: String) : UiAction
+    data class ReceiveCodeChanged(val text: String) : UiAction
 
     data object ShowFullscreenQr : UiAction
 
@@ -58,15 +58,6 @@ internal object ActivityPlatform {
         val clip = activity.getSystemService(ClipboardManager::class.java)?.primaryClip
         val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(activity)
         return item?.toString()?.trim()?.takeIf(String::isNotEmpty)
-    }
-
-    fun sharePlainText(activity: Activity, code: String) {
-        val share =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, code)
-            }
-        activity.startActivity(Intent.createChooser(share, activity.getString(R.string.share_code)))
     }
 
     fun openFileItem(activity: Activity, item: TransferFileItem) {

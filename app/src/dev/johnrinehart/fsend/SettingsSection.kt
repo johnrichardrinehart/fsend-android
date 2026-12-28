@@ -67,7 +67,7 @@ internal class SettingsSection(
                 LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(VectorIconView(activity, Glyph.SHIELD, palette.primary))
+                    addView(VectorIconView(activity, Glyph.SHIELD, palette.accentIcon))
                     addView(
                         UiLayout.boldLabel(
                                 activity,

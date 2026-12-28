@@ -65,9 +65,45 @@ object TransferController {
                 snapshot = next
                 next
             }
+        notifyListeners(updated)
+    }
+
+    fun updateForSession(sessionId: Long, transform: (TransferSnapshot) -> TransferSnapshot) {
+        val updated =
+            synchronized(stateLock) {
+                if (snapshot.sessionId != sessionId) {
+                    null
+                } else {
+                    val next = transform(snapshot)
+                    snapshot = next
+                    next
+                }
+            }
+        if (updated != null) {
+            notifyListeners(updated)
+        }
+    }
+
+    fun resetToIdle(): Long {
+        val (priorId, idleSnap, activeLatch) =
+            synchronized(stateLock) {
+                val oldId = if (snapshot.active) snapshot.sessionId else 0L
+                consentDecision.set(false)
+                val latch = consentLatch
+                consentLatch = null
+                val fresh = TransferSnapshot(sessionId = allocateSessionId())
+                snapshot = fresh
+                Triple(oldId, fresh, latch)
+            }
+        activeLatch?.countDown()
+        notifyListeners(idleSnap)
+        return priorId
+    }
+
+    private fun notifyListeners(state: TransferSnapshot) {
         mainHandler.post {
             for (listener in listeners) {
-                listener(updated)
+                listener(state)
             }
         }
     }

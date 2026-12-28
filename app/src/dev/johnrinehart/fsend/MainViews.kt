@@ -71,7 +71,7 @@ internal class MainViews(
         val outer =
             LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                background = AtmosphericBackdropDrawable(palette)
+                setBackgroundColor(palette.bg)
                 addView(
                     scroll,
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),

@@ -31,14 +31,23 @@ class TransferService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action.orEmpty()
         if (action == ACTION_CANCEL) {
-            val activeId = TransferController.current().sessionId
-            if (activeId != 0L) {
+            val targetId =
+                intent?.getLongExtra(EXTRA_SESSION_ID, 0L)?.takeIf { it != 0L }
+                    ?: TransferController.current().sessionId
+            if (targetId != 0L) {
                 TransferController.answerOffer(false)
-                NativeBridge.nativeCancel(activeId)
+                NativeBridge.nativeCancel(targetId)
             }
-            stopSelf()
+            if (!TransferController.current().active) {
+                stopSelf()
+            }
         } else if (action == ACTION_START_SEND || action == ACTION_START_RECEIVE) {
             val sessionId = intent?.getLongExtra(EXTRA_SESSION_ID, 0L) ?: 0L
+            val prev = TransferController.current()
+            if (prev.active && prev.sessionId != 0L && prev.sessionId != sessionId) {
+                TransferController.answerOffer(false)
+                NativeBridge.nativeCancel(prev.sessionId)
+            }
             val reqJson = intent?.getStringExtra(EXTRA_REQUEST_JSON).orEmpty()
             val qrServer = intent?.getStringExtra(EXTRA_QR_SERVER).orEmpty()
             val qrLocal = intent?.getBooleanExtra(EXTRA_QR_LOCAL, false) ?: false
@@ -73,8 +82,10 @@ class TransferService : Service() {
                         executeNativeSession(sessionId, isSend, reqJson, qrServer, qrLocal)
                     } finally {
                         locks.release()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                        if (TransferController.current().sessionId == sessionId) {
+                            stopForeground(STOP_FOREGROUND_REMOVE)
+                            stopSelf()
+                        }
                     }
                 },
                 "fsend-session-$sessionId",
@@ -117,7 +128,7 @@ class TransferService : Service() {
             }
         if (err.isNotEmpty()) {
             Log.e(LOG_TAG, "ERROR session=$sessionId msg=$err")
-            TransferController.update { prev ->
+            TransferController.updateForSession(sessionId) { prev ->
                 prev.copy(active = false, phase = "failed", errorMessage = err, pendingOffer = null)
             }
         }
@@ -135,7 +146,7 @@ class TransferService : Service() {
                 val uri = QrCodec.formatUri(ev.code, qrServer, qrLocal)
                 Log.i(LOG_TAG, "CODE session=$sessionId code=${ev.code} name=${ev.displayName}")
                 TransferNotifications.update(this, "Share code: ${ev.code}")
-                TransferController.update { prev ->
+                TransferController.updateForSession(sessionId) { prev ->
                     prev.copy(
                         phase = "waiting",
                         shareCode = ev.code,
@@ -147,7 +158,7 @@ class TransferService : Service() {
             }
             "status" -> onStatusEvent(sessionId, ev)
             "progress" ->
-                TransferController.update { prev ->
+                TransferController.updateForSession(sessionId) { prev ->
                     prev.copy(
                         phase = "transferring",
                         peer = ev.peer.ifEmpty { prev.peer },
@@ -166,7 +177,7 @@ class TransferService : Service() {
             "STATUS session=$sessionId phase=${ev.phase} route=${ev.route} peer=${ev.peer}",
         )
         TransferNotifications.update(this, "fsend: ${ev.phase} ${ev.route}".trim())
-        TransferController.update { prev ->
+        TransferController.updateForSession(sessionId) { prev ->
             prev.copy(
                 phase = ev.phase.ifEmpty { prev.phase },
                 peer = ev.peer.ifEmpty { prev.peer },
@@ -189,7 +200,7 @@ class TransferService : Service() {
             LOG_TAG,
             "DONE session=$sessionId verified=${ev.verifiedFiles} files=$filesMsg textLen=${ev.text.length}",
         )
-        TransferController.update { prev ->
+        TransferController.updateForSession(sessionId) { prev ->
             prev.copy(
                 active = false,
                 phase = "completed",
