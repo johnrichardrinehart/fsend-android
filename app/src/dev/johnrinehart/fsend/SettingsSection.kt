@@ -1,6 +1,7 @@
 package dev.johnrinehart.fsend
 
 import android.app.Activity
+import android.graphics.Typeface
 import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
@@ -221,6 +222,7 @@ internal class SettingsSection(
                 InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
         serverPasswordInput.inputType = InputType.TYPE_CLASS_TEXT or variation
+        serverPasswordInput.typeface = Typeface.SANS_SERIF
         serverPasswordInput.setSelection(serverPasswordInput.text?.length ?: 0)
         revealPasswordBtn.text =
             activity.getString(if (passwordVisible) R.string.hide_action else R.string.show_action)

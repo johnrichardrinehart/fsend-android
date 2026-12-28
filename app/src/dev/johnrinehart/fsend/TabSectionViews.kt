@@ -26,6 +26,7 @@ internal class SendTabViews(
     lateinit var sendPasswordInput: EditText
     lateinit var sendPrimaryBtn: Button
     private lateinit var stagedFilesBox: LinearLayout
+    private lateinit var pickFilesBtn: Button
     private lateinit var clearFilesBtn: Button
     private lateinit var codeCard: LinearLayout
     private lateinit var qrImageView: ImageView
@@ -49,6 +50,8 @@ internal class SendTabViews(
     fun updateSelectedFiles(items: List<TransferFileItem>) {
         stagedFilesBox.removeAllViews()
         clearFilesBtn.visibility = if (items.isNotEmpty()) View.VISIBLE else View.GONE
+        pickFilesBtn.layoutParams =
+            UiComponents.weightedRowParams(activity, endGap = items.isNotEmpty())
         if (items.isEmpty()) {
             stagedFilesBox.addView(
                 UiComponents.bodyLabel(
@@ -137,12 +140,11 @@ internal class SendTabViews(
         LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = UiComponents.topGapParams(activity)
-            addView(
+            pickFilesBtn =
                 UiButtons.tonal(activity, palette, activity.getString(R.string.pick_files)) {
                     dispatch(UiAction.PickFiles)
-                },
-                UiComponents.weightedRowParams(activity, endGap = true),
-            )
+                }
+            addView(pickFilesBtn, UiComponents.weightedRowParams(activity, endGap = false))
             clearFilesBtn =
                 UiButtons.outlined(activity, palette, activity.getString(R.string.clear_files)) {
                         dispatch(UiAction.ClearFiles)
@@ -337,6 +339,7 @@ internal class ReceiveTabViews(
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             )
             .apply {
+                textSize = CODE_INPUT_SP
                 typeface = Typeface.MONOSPACE
                 addTextChangedListener(
                     object : TextWatcher {
@@ -384,6 +387,7 @@ internal class ReceiveTabViews(
     companion object {
         private const val CARD_TITLE_SP = 17f
         private const val BODY_SP = 14.5f
+        private const val CODE_INPUT_SP = 13.5f
         private const val CAPTION_SP = 12.5f
         private const val SMALL_GAP_DP = 6
         private const val ACTION_GAP_DP = 14

@@ -38,6 +38,7 @@ internal object UiComponents {
     private const val ROW_GAP_DP = 10
     private const val SMALL_GAP_DP = 6
     private const val STROKE_PX = 2
+    private const val INPUT_TEXT_SP = 14f
 
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).roundToInt()
@@ -124,6 +125,8 @@ internal object UiComponents {
         return EditText(context).apply {
             hint = hintText
             inputType = inputBits
+            textSize = INPUT_TEXT_SP
+            typeface = Typeface.SANS_SERIF
             setTextColor(palette.textPrimary)
             setHintTextColor(palette.textMuted)
             background = roundedBg(context, palette.surfaceHigh, INPUT_RADIUS_DP, palette.outline)

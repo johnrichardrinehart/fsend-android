@@ -46,7 +46,7 @@
   <string name="auto_accept">Auto-accept incoming transfers</string>
   <string name="local_only">Local network only (--local mDNS, no server)</string>
   <string name="password_hint">Optional transfer passphrase (-p)</string>
-  <string name="server_hint">Relay server (blank = fsend.johnrinehart.dev:443)</string>
-  <string name="server_password_hint">Server password (FSEND_SERVER_PASSWORD)</string>
-  <string name="server_password_saved_hint">Enter new password to replace saved KeyStore secret</string>
+  <string name="server_hint">Server (default: fsend.johnrinehart.dev:443)</string>
+  <string name="server_password_hint">Server password</string>
+  <string name="server_password_saved_hint">New password (replaces saved key)</string>
 </resources>
