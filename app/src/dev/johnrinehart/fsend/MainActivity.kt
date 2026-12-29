@@ -19,8 +19,15 @@ import java.io.IOException
 class MainActivity : Activity() {
     private lateinit var views: MainViews
     private lateinit var coordinator: SessionCoordinator
-    private val stateListener: (TransferSnapshot) -> Unit = {
-        views.render(it, coordinator.activeTab)
+    private var handledFinishedSendId: Long = 0L
+    private val stateListener: (TransferSnapshot) -> Unit = { snap ->
+        if (snap.lastFinishedSendId != 0L && snap.lastFinishedSendId != handledFinishedSendId) {
+            handledFinishedSendId = snap.lastFinishedSendId
+            coordinator.dispatch(UiAction.ClearFiles)
+            views.sendTab.sendTextInput.setText("")
+            views.sendTab.sendPasswordInput.setText("")
+        }
+        views.render(snap, coordinator.activeTab)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

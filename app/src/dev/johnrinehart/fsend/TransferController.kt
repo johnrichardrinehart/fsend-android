@@ -33,6 +33,7 @@ data class TransferSnapshot(
     val receivedText: String = "",
     val errorMessage: String = "",
     val pendingOffer: OfferSummary? = null,
+    val lastFinishedSendId: Long = 0L,
 )
 
 object TransferController {

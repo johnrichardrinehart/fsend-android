@@ -4,8 +4,11 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import dev.johnrinehart.fsend.core.BridgeCodec
 import dev.johnrinehart.fsend.core.BridgeEvent
 import dev.johnrinehart.fsend.core.NativeBridge
@@ -17,9 +20,12 @@ import dev.johnrinehart.fsend.core.nativeRunReceive
 import dev.johnrinehart.fsend.core.nativeRunSend
 import dev.johnrinehart.fsend.core.nativeVersion
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 class TransferService : Service() {
+    private val uiHandler = Handler(Looper.getMainLooper())
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -128,8 +134,34 @@ class TransferService : Service() {
             }
         if (err.isNotEmpty()) {
             Log.e(LOG_TAG, "ERROR session=$sessionId msg=$err")
+            onErrorEvent(sessionId, isSend, err)
+        }
+    }
+
+    private fun onErrorEvent(sessionId: Long, isSend: Boolean, err: String) {
+        if (isSend) {
+            if (!err.lowercase(Locale.ROOT).contains("cancel")) {
+                postToast("Send failed: $err", Toast.LENGTH_LONG)
+            }
+            TransferController.updateForSession(sessionId) {
+                TransferSnapshot(
+                    active = false,
+                    sessionId = sessionId,
+                    isSend = true,
+                    phase = "idle",
+                    lastFinishedSendId = sessionId,
+                )
+            }
+        } else {
             TransferController.updateForSession(sessionId) { prev ->
-                prev.copy(active = false, phase = "failed", errorMessage = err, pendingOffer = null)
+                prev.copy(
+                    active = false,
+                    phase = "failed",
+                    shareCode = "",
+                    qrUri = "",
+                    errorMessage = err,
+                    pendingOffer = null,
+                )
             }
         }
     }
@@ -156,11 +188,13 @@ class TransferService : Service() {
                     )
                 }
             }
-            "status" -> onStatusEvent(sessionId, ev)
+            "status" -> onStatusEvent(sessionId, isSend, ev)
             "progress" ->
                 TransferController.updateForSession(sessionId) { prev ->
                     prev.copy(
                         phase = "transferring",
+                        shareCode = if (isSend) "" else prev.shareCode,
+                        qrUri = if (isSend) "" else prev.qrUri,
                         peer = ev.peer.ifEmpty { prev.peer },
                         route = ev.route.ifEmpty { prev.route },
                         bytesDone = ev.bytes,
@@ -171,15 +205,19 @@ class TransferService : Service() {
         }
     }
 
-    private fun onStatusEvent(sessionId: Long, ev: BridgeEvent) {
+    private fun onStatusEvent(sessionId: Long, isSend: Boolean, ev: BridgeEvent) {
         Log.i(
             LOG_TAG,
             "STATUS session=$sessionId phase=${ev.phase} route=${ev.route} peer=${ev.peer}",
         )
         TransferNotifications.update(this, "fsend: ${ev.phase} ${ev.route}".trim())
         TransferController.updateForSession(sessionId) { prev ->
+            val nextPhase = ev.phase.ifEmpty { prev.phase }
+            val keepCode = !isSend || nextPhase == "waiting"
             prev.copy(
-                phase = ev.phase.ifEmpty { prev.phase },
+                phase = nextPhase,
+                shareCode = if (keepCode) prev.shareCode else "",
+                qrUri = if (keepCode) prev.qrUri else "",
                 peer = ev.peer.ifEmpty { prev.peer },
                 route = ev.route.ifEmpty { prev.route },
                 displayName = ev.displayName.ifEmpty { prev.displayName },
@@ -189,8 +227,23 @@ class TransferService : Service() {
     }
 
     private fun onDoneEvent(sessionId: Long, isSend: Boolean, ev: BridgeEvent) {
+        if (isSend) {
+            Log.i(LOG_TAG, "DONE send session=$sessionId verified=${ev.verifiedFiles}")
+            val peerSuffix = if (ev.peer.isNotEmpty()) " to ${ev.peer}" else ""
+            postToast("Transfer sent$peerSuffix · BLAKE3 verified", Toast.LENGTH_SHORT)
+            TransferController.updateForSession(sessionId) {
+                TransferSnapshot(
+                    active = false,
+                    sessionId = sessionId,
+                    isSend = true,
+                    phase = "idle",
+                    lastFinishedSendId = sessionId,
+                )
+            }
+            return
+        }
         val exported =
-            if (!isSend && ev.text.isEmpty() && ev.files.isNotEmpty()) {
+            if (ev.text.isEmpty() && ev.files.isNotEmpty()) {
                 UriStaging.exportToDownloads(applicationContext, ev.destDir, ev.files)
             } else {
                 emptyList()
@@ -198,7 +251,7 @@ class TransferService : Service() {
         val filesMsg = exported.joinToString { it.label }
         Log.i(
             LOG_TAG,
-            "DONE session=$sessionId verified=${ev.verifiedFiles} files=$filesMsg textLen=${ev.text.length}",
+            "DONE recv session=$sessionId verified=${ev.verifiedFiles} files=$filesMsg textLen=${ev.text.length}",
         )
         TransferController.updateForSession(sessionId) { prev ->
             prev.copy(
@@ -212,6 +265,10 @@ class TransferService : Service() {
                 receivedText = ev.text,
             )
         }
+    }
+
+    private fun postToast(message: String, length: Int) {
+        uiHandler.post { Toast.makeText(applicationContext, message, length).show() }
     }
 
     companion object {

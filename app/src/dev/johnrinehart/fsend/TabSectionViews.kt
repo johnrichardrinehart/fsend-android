@@ -66,8 +66,15 @@ internal class SendTabViews(
         val sendActive = snap.active && snap.isSend
         sendPrimaryBtn.text =
             activity.getString(if (sendActive) R.string.cancel_transfer else R.string.start_send)
-        if (snap.shareCode.isEmpty() || !visible) {
+        val showCode =
+            visible && sendActive && snap.phase == "waiting" && snap.shareCode.isNotEmpty()
+        if (!showCode) {
             codeCard.visibility = View.GONE
+            shareCodeView.text = ""
+            if (lastQrRenderedUri.isNotEmpty()) {
+                qrImageView.setImageDrawable(null)
+                lastQrRenderedUri = ""
+            }
             return
         }
         codeCard.visibility = View.VISIBLE

@@ -775,6 +775,19 @@ internal object QrBitmaps {
             }
         dialog.setContentView(box)
         dialog.show()
+        dismissWhenCodeConsumed(dialog, shareCode)
+    }
+
+    private fun dismissWhenCodeConsumed(dialog: Dialog, shareCode: String) {
+        val watchListener: (TransferSnapshot) -> Unit = { snap ->
+            val usable =
+                snap.active && snap.isSend && snap.phase == "waiting" && snap.shareCode == shareCode
+            if (!usable && dialog.isShowing) {
+                dialog.dismiss()
+            }
+        }
+        dialog.setOnDismissListener { TransferController.removeListener(watchListener) }
+        TransferController.addListener(watchListener)
     }
 
     private fun buildBitmapFromGrid(grid: Array<BooleanArray>, targetSizePx: Int): Bitmap {
