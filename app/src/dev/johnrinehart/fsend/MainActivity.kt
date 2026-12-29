@@ -270,8 +270,8 @@ internal class SessionCoordinator(
     }
 
     private fun handleConfigureServerIntent(cmd: IncomingCommand.ConfigureServer) {
-        val ok = ServerAuthStore.importFromFileAndShred(activity, cmd.passwordFile)
         cmd.serverOverride?.let { AppPrefs.saveServer(activity, it) }
+        val ok = ServerAuthStore.importFromFileAndShred(activity, cmd.passwordFile)
         views.settingsSection.syncFromStore()
         views.refreshTopServerChip()
         val msg = if (ok) "Saved server password in KeyStore" else "Server password failed"

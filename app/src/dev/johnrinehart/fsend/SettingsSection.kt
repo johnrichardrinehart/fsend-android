@@ -33,12 +33,12 @@ internal class SettingsSection(
         }
 
     fun syncFromStore() {
-        val savedSecret = ServerAuthStore.load(activity)
-        val savedPw = savedSecret.isNotEmpty()
         val savedSrv = AppPrefs.loadServer(activity)
-        if (serverInput.text.isNullOrEmpty() && savedSrv.isNotEmpty()) {
+        if (savedSrv.isNotEmpty()) {
             serverInput.setText(savedSrv)
         }
+        val savedSecret = ServerAuthStore.load(activity)
+        val savedPw = savedSecret.isNotEmpty()
         autoAcceptSwitch.isChecked = AppPrefs.loadAutoAccept(activity)
         localOnlySwitch.isChecked = AppPrefs.loadLocalOnly(activity)
 

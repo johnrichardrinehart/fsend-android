@@ -21,7 +21,7 @@ internal object AppPrefs {
     private const val KEY_CUSTOM_SERVER = "custom_server"
     private const val KEY_AUTO_ACCEPT = "auto_accept"
     private const val KEY_LOCAL_ONLY = "local_only"
-    const val DEFAULT_SERVER = "fsend.johnrinehart.dev:443"
+    const val DEFAULT_SERVER = "fsend.sh:443"
 
     fun loadServer(context: Context): String =
         prefs(context).getString(KEY_CUSTOM_SERVER, "").orEmpty().trim()
@@ -53,13 +53,18 @@ internal object ServerAuthStore {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "fsend_server_auth_v1"
     private const val CIPHER_SPEC = "AES/GCM/NoPadding"
-    private const val KEY_IV = "iv"
-    private const val KEY_CIPHERTEXT = "ct"
+    private const val KEY_IV_PREFIX = "iv:"
+    private const val KEY_CT_PREFIX = "ct:"
+    private const val LEGACY_KEY_IV = "iv"
+    private const val LEGACY_KEY_CT = "ct"
+    private const val LEGACY_HOST = "fsend.johnrinehart.dev"
     private const val GCM_TAG_BITS = 128
     private const val KEY_SIZE_BITS = 256
-    private const val DEFAULT_HOST = "fsend.johnrinehart.dev"
 
-    fun hasSavedPassword(context: Context): Boolean = load(context).isNotEmpty()
+    fun hasSavedPassword(
+        context: Context,
+        server: String = AppPrefs.effectiveServer(context),
+    ): Boolean = load(context, server).isNotEmpty()
 
     fun resolveForTransfer(
         context: Context,
@@ -67,20 +72,20 @@ internal object ServerAuthStore {
         serverOverride: String,
     ): String {
         val cleaned = trimTrailingNewlines(typedPassword)
-        val defaultServer = isDefaultServer(serverOverride)
-        return when {
-            cleaned.isNotEmpty() -> {
-                if (defaultServer) {
-                    save(context, cleaned)
-                }
-                cleaned
-            }
-            defaultServer -> load(context)
-            else -> ""
+        val targetServer = serverOverride.trim().ifEmpty { AppPrefs.effectiveServer(context) }
+        return if (cleaned.isNotEmpty()) {
+            save(context, cleaned, targetServer)
+            cleaned
+        } else {
+            load(context, targetServer)
         }
     }
 
-    fun importFromFileAndShred(context: Context, path: String): Boolean {
+    fun importFromFileAndShred(
+        context: Context,
+        path: String,
+        server: String = AppPrefs.effectiveServer(context),
+    ): Boolean {
         val file = File(path)
         if (!file.isFile) {
             return false
@@ -98,8 +103,8 @@ internal object ServerAuthStore {
             if (secret.isEmpty()) {
                 false
             } else {
-                save(context, secret)
-                hasSavedPassword(context)
+                save(context, secret, server)
+                hasSavedPassword(context, server)
             }
         } catch (_: IOException) {
             file.delete()
@@ -107,11 +112,22 @@ internal object ServerAuthStore {
         }
     }
 
-    fun save(context: Context, rawPassword: String) {
+    fun save(
+        context: Context,
+        rawPassword: String,
+        server: String = AppPrefs.effectiveServer(context),
+    ) {
+        val host = extractHost(server).ifEmpty { extractHost(AppPrefs.DEFAULT_SERVER) }
+        val ivKey = "$KEY_IV_PREFIX$host"
+        val ctKey = "$KEY_CT_PREFIX$host"
         val cleaned = trimTrailingNewlines(rawPassword)
         val prefs = AppPrefs.prefs(context)
         if (cleaned.isEmpty()) {
-            prefs.edit().remove(KEY_IV).remove(KEY_CIPHERTEXT).apply()
+            val editor = prefs.edit().remove(ivKey).remove(ctKey)
+            if (host == LEGACY_HOST) {
+                editor.remove(LEGACY_KEY_IV).remove(LEGACY_KEY_CT)
+            }
+            editor.apply()
             return
         }
         try {
@@ -120,18 +136,23 @@ internal object ServerAuthStore {
             val encrypted = cipher.doFinal(cleaned.toByteArray(StandardCharsets.UTF_8))
             prefs
                 .edit()
-                .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(ivKey, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putString(ctKey, Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .apply()
         } catch (_: GeneralSecurityException) {
-            prefs.edit().remove(KEY_IV).remove(KEY_CIPHERTEXT).apply()
+            prefs.edit().remove(ivKey).remove(ctKey).apply()
         }
     }
 
-    fun load(context: Context): String {
+    fun load(context: Context, server: String = AppPrefs.effectiveServer(context)): String {
+        val host = extractHost(server).ifEmpty { extractHost(AppPrefs.DEFAULT_SERVER) }
         val prefs = AppPrefs.prefs(context)
-        val ivB64 = prefs.getString(KEY_IV, null)
-        val ctB64 = prefs.getString(KEY_CIPHERTEXT, null)
+        val ivB64 =
+            prefs.getString("$KEY_IV_PREFIX$host", null)
+                ?: if (host == LEGACY_HOST) prefs.getString(LEGACY_KEY_IV, null) else null
+        val ctB64 =
+            prefs.getString("$KEY_CT_PREFIX$host", null)
+                ?: if (host == LEGACY_HOST) prefs.getString(LEGACY_KEY_CT, null) else null
         if (ivB64.isNullOrEmpty() || ctB64.isNullOrEmpty()) {
             return ""
         }
@@ -176,10 +197,10 @@ internal object ServerAuthStore {
         return generator.generateKey()
     }
 
-    private fun isDefaultServer(serverOverride: String): Boolean {
-        val addrPart = serverOverride.substringBefore(',').trim()
+    private fun extractHost(serverSpec: String): String {
+        val addrPart = serverSpec.substringBefore(',').trim()
         if (addrPart.isEmpty()) {
-            return true
+            return ""
         }
         val withScheme =
             if (addrPart.startsWith("http://") || addrPart.startsWith("https://")) {
@@ -187,8 +208,8 @@ internal object ServerAuthStore {
             } else {
                 "https://$addrPart"
             }
-        val host = runCatching { URI(withScheme).host.orEmpty() }.getOrDefault("")
-        return host.lowercase(Locale.ROOT) == DEFAULT_HOST
+        return runCatching { URI(withScheme).host.orEmpty().lowercase(Locale.ROOT) }
+            .getOrDefault("")
     }
 
     private fun trimTrailingNewlines(value: String): String = value.trimEnd {

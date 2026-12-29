@@ -29,7 +29,7 @@ import (
 const (
 	mobileProgressInterval = 50 * time.Millisecond
 	maxInlineTextBytes     = 256 * 1024
-	mobileDefaultServer    = "fsend.johnrinehart.dev:443"
+	mobileDefaultServer    = "fsend.sh:443"
 )
 
 // MobileSendRequest configures one mobile send session.
