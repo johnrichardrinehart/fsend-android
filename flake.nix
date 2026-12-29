@@ -41,20 +41,42 @@
             default = config.packages.fsend-android;
             fsend-android = pkgs.callPackage ./nix/packages/fsend-android.nix {
               inherit android;
-              libfsendJniAndroid = config.packages.libfsend-jni-android;
+              variant = "universal";
+              jniLibs = {
+                "arm64-v8a" = config.packages.libfsend-jni-android;
+                "x86_64" = config.packages.libfsend-jni-android-x86_64;
+              };
+            };
+            fsend-android-arm64-v8a = pkgs.callPackage ./nix/packages/fsend-android.nix {
+              inherit android;
+              variant = "arm64-v8a";
+              jniLibs = {
+                "arm64-v8a" = config.packages.libfsend-jni-android;
+              };
+            };
+            fsend-android-x86_64 = pkgs.callPackage ./nix/packages/fsend-android.nix {
+              inherit android;
+              variant = "x86_64";
+              jniLibs = {
+                "x86_64" = config.packages.libfsend-jni-android-x86_64;
+              };
             };
             fsend-cli = pkgs.callPackage ./nix/packages/fsend-cli.nix { inherit fsendSource; };
             libfsend-jni-android = pkgs.callPackage ./nix/packages/libfsend-jni.nix {
               inherit fsendSource;
-              targetAndroid = true;
+              targetArch = "android-arm64";
+            };
+            libfsend-jni-android-x86_64 = pkgs.callPackage ./nix/packages/libfsend-jni.nix {
+              inherit fsendSource;
+              targetArch = "android-x86_64";
             };
             libfsend-jni-host = pkgs.callPackage ./nix/packages/libfsend-jni.nix {
               inherit fsendSource;
-              targetAndroid = false;
+              targetArch = "host";
             };
             sign = pkgs.callPackage ./nix/packages/sign.nix { inherit android; };
             install = pkgs.callPackage ./nix/packages/install.nix {
-              fsendAndroid = config.packages.fsend-android;
+              fsendAndroid = config.packages.fsend-android-arm64-v8a;
               inherit (config.packages) sign;
             };
           };
@@ -63,7 +85,7 @@
             sign = {
               type = "app";
               program = pkgs.lib.getExe config.packages.sign;
-              meta.description = "Sign the fsend-android APK";
+              meta.description = "Sign an unsigned fsend-android APK";
             };
             install = {
               type = "app";

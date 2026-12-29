@@ -85,8 +85,11 @@
       checks = {
         inherit (config.packages)
           fsend-android
+          fsend-android-arm64-v8a
+          fsend-android-x86_64
           fsend-cli
           libfsend-jni-android
+          libfsend-jni-android-x86_64
           libfsend-jni-host
           sign
           install

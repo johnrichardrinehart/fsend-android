@@ -1,5 +1,6 @@
-# Build an unsigned, 16-KiB-page-aligned Android APK bundling the arm64-v8a Go
-# and C JNI engine directly with aapt2, javac, kotlinc, d8, and zipalign.
+# Build an unsigned, 16-KiB-page-aligned Android APK bundling the requested
+# Go and C JNI ABI libraries directly with aapt2, javac, kotlinc, d8, and
+# zipalign.
 {
   lib,
   stdenvNoCC,
@@ -7,10 +8,20 @@
   kotlin,
   zip,
   android,
-  libfsendJniAndroid,
+  jniLibs,
+  variant ? "universal",
 }:
+let
+  copyJniCommands = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (abi: drv: ''
+      mkdir -p "build/apk-extra/lib/${abi}"
+      cp -L "${drv}/lib/libfsend_jni.so" "build/apk-extra/lib/${abi}/libfsend_jni.so"
+      chmod 0755 "build/apk-extra/lib/${abi}/libfsend_jni.so"
+    '') jniLibs
+  );
+in
 stdenvNoCC.mkDerivation {
-  pname = "fsend-android";
+  pname = if variant == "universal" then "fsend-android" else "fsend-android-${variant}";
   version = "0.1.0";
   versionCode = 1;
 
@@ -31,11 +42,8 @@ stdenvNoCC.mkDerivation {
   buildPhase = ''
     runHook preBuild
 
-    mkdir -p build/gen build/classes build/dex build/apk-extra/lib/arm64-v8a
-
-    cp -L "${libfsendJniAndroid}/lib/libfsend_jni.so" \
-      build/apk-extra/lib/arm64-v8a/libfsend_jni.so
-    chmod 0755 build/apk-extra/lib/arm64-v8a/libfsend_jni.so
+    mkdir -p build/gen build/classes build/dex build/apk-extra
+    ${copyJniCommands}
 
     ${android.buildTools}/aapt2 compile --dir app/res -o build/resources.zip
     ${android.buildTools}/aapt2 link \
@@ -85,12 +93,13 @@ stdenvNoCC.mkDerivation {
 
   installPhase = ''
     runHook preInstall
-    install -Dm444 build/fsend-android-unsigned.apk "$out/fsend-android-unsigned.apk"
+    install -Dm444 build/fsend-android-unsigned.apk "$out/fsend-android-${variant}-unsigned.apk"
+    ln -s "fsend-android-${variant}-unsigned.apk" "$out/fsend-android-unsigned.apk"
     runHook postInstall
   '';
 
   meta = {
-    description = "Unsigned fsend Android APK";
+    description = "Unsigned fsend Android APK (${variant})";
     license = lib.licenses.bsd0;
     platforms = [ "x86_64-linux" ];
   };

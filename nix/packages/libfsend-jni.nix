@@ -1,6 +1,6 @@
-# Build libfsend_jni.so as a Go c-shared JNI library for either arm64-v8a
-# Android (against Bionic) or the x86_64 Linux build host (for sandboxed JVM
-# interop tests).
+# Build libfsend_jni.so as a Go c-shared JNI library for arm64-v8a Android,
+# x86_64 Android, or the x86_64 Linux build host (for sandboxed JVM interop
+# tests).
 {
   lib,
   stdenv,
@@ -9,9 +9,21 @@
   jdk17_headless,
   quirc,
   fsendSource,
-  targetAndroid ? true,
+  targetArch ? "android-arm64",
 }:
 let
+  isAndroid = targetArch != "host";
+  goArch = if targetArch == "android-arm64" then "arm64" else "amd64";
+  ndkBin = "${pkgsCross.aarch64-android-prebuilt.stdenv.cc.cc}/bin";
+  ndkTriple =
+    if targetArch == "android-arm64" then "aarch64-linux-android28" else "x86_64-linux-android28";
+  pname =
+    if targetArch == "android-arm64" then
+      "libfsend-jni-android"
+    else if targetArch == "android-x86_64" then
+      "libfsend-jni-android-x86_64"
+    else
+      "libfsend-jni-host";
   bridgeSrc = lib.fileset.toSource {
     root = ../..;
     fileset = lib.fileset.unions [
@@ -19,25 +31,12 @@ let
       ../../patches
     ];
   };
-  androidCross = pkgsCross.aarch64-android-prebuilt;
-  ccBin =
-    if targetAndroid then
-      "${androidCross.stdenv.cc}/bin/${androidCross.stdenv.cc.targetPrefix}cc"
-    else
-      "${stdenv.cc}/bin/cc";
-  cxxBin =
-    if targetAndroid then
-      "${androidCross.stdenv.cc}/bin/${androidCross.stdenv.cc.targetPrefix}c++"
-    else
-      "${stdenv.cc}/bin/c++";
-  arBin =
-    if targetAndroid then
-      "${androidCross.stdenv.cc}/bin/${androidCross.stdenv.cc.targetPrefix}ar"
-    else
-      "${stdenv.cc}/bin/ar";
+  ccBin = if isAndroid then "${ndkBin}/${ndkTriple}-clang" else "${stdenv.cc}/bin/cc";
+  cxxBin = if isAndroid then "${ndkBin}/${ndkTriple}-clang++" else "${stdenv.cc}/bin/c++";
+  arBin = if isAndroid then "${ndkBin}/llvm-ar" else "${stdenv.cc}/bin/ar";
 in
 stdenv.mkDerivation {
-  pname = if targetAndroid then "libfsend-jni-android" else "libfsend-jni-host";
+  inherit pname;
   inherit (fsendSource) version;
 
   src = fsendSource.upstreamSrc;
@@ -55,7 +54,7 @@ stdenv.mkDerivation {
     export GOTOOLCHAIN=local
     mkdir -p "$TMPDIR/quirc-obj"
     for f in decode identify quirc version_db; do
-      "${ccBin}" -O2 -I"${quirc.src}/lib" -c "${quirc.src}/lib/$f.c" -o "$TMPDIR/quirc-obj/$f.o"
+      "${ccBin}" -O2 -fPIC -I"${quirc.src}/lib" -c "${quirc.src}/lib/$f.c" -o "$TMPDIR/quirc-obj/$f.o"
     done
     "${arBin}" rcs "$TMPDIR/libquirc.a" "$TMPDIR/quirc-obj"/*.o
 
@@ -64,10 +63,10 @@ stdenv.mkDerivation {
     export CXX="${cxxBin}"
     export CGO_CFLAGS="-O2 -Wall -Wextra -Werror -isystem ${quirc.src}/lib -I${jdk17_headless}/include -I${jdk17_headless}/include/linux"
     ${
-      if targetAndroid then
+      if isAndroid then
         ''
           export GOOS=android
-          export GOARCH=arm64
+          export GOARCH=${goArch}
           export CGO_LDFLAGS="-Wl,-z,max-page-size=16384 $TMPDIR/libquirc.a -lm"
         ''
       else
@@ -102,8 +101,8 @@ stdenv.mkDerivation {
 
   meta = {
     description =
-      if targetAndroid then
-        "Android arm64-v8a JNI shared library for fsend"
+      if isAndroid then
+        "Android ${goArch} JNI shared library for fsend"
       else
         "Host x86_64-linux JNI shared library for fsend tests";
     license = lib.licenses.bsd0;

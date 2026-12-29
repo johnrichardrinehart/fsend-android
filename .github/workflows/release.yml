@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: DeterminateSystems/determinate-nix-action@2a0be2498974c2b6327e19780488744384637d88 # v3.21.7
+      - run: nix flake check --print-build-logs
+      - name: Build, sign, and publish APKs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64}" || -z "${ANDROID_KEYSTORE_PASSWORD}" ]]; then
+            echo "Missing ANDROID_KEYSTORE_BASE64 or ANDROID_KEYSTORE_PASSWORD secret" >&2
+            exit 1
+          fi
+
+          tag="${GITHUB_REF_NAME}"
+          work="${RUNNER_TEMP}/fsend-android-release"
+          mkdir -p "${work}/out"
+          chmod 0700 "${work}"
+
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${work}/release.p12"
+          chmod 0600 "${work}/release.p12"
+
+          sign_bin="$(nix build --no-link --print-out-paths .#sign)/bin/fsend-android-sign"
+          arm64_out="$(nix build --no-link --print-out-paths .#fsend-android-arm64-v8a)"
+          x86_64_out="$(nix build --no-link --print-out-paths .#fsend-android-x86_64)"
+          universal_out="$(nix build --no-link --print-out-paths .#fsend-android)"
+
+          export FSEND_ANDROID_KEYSTORE="${work}/release.p12"
+          export FSEND_ANDROID_KEYSTORE_PASSWORD="${ANDROID_KEYSTORE_PASSWORD}"
+
+          "${sign_bin}" "${arm64_out}/fsend-android-arm64-v8a-unsigned.apk" \
+            "${work}/out/fsend-android-${tag}-arm64-v8a.apk"
+          "${sign_bin}" "${x86_64_out}/fsend-android-x86_64-unsigned.apk" \
+            "${work}/out/fsend-android-${tag}-x86_64.apk"
+          "${sign_bin}" "${universal_out}/fsend-android-universal-unsigned.apk" \
+            "${work}/out/fsend-android-${tag}-universal.apk"
+
+          (
+            cd "${work}/out"
+            sha256sum \
+              "fsend-android-${tag}-arm64-v8a.apk" \
+              "fsend-android-${tag}-x86_64.apk" \
+              "fsend-android-${tag}-universal.apk" > SHA256SUMS
+          )
+
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" --clobber \
+              "${work}/out/fsend-android-${tag}-arm64-v8a.apk" \
+              "${work}/out/fsend-android-${tag}-x86_64.apk" \
+              "${work}/out/fsend-android-${tag}-universal.apk" \
+              "${work}/out/SHA256SUMS"
+          else
+            gh release create "${tag}" \
+              --verify-tag \
+              --title "fsend-android ${tag}" \
+              --generate-notes \
+              "${work}/out/fsend-android-${tag}-arm64-v8a.apk" \
+              "${work}/out/fsend-android-${tag}-x86_64.apk" \
+              "${work}/out/fsend-android-${tag}-universal.apk" \
+              "${work}/out/SHA256SUMS"
+          fi
