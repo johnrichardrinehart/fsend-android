@@ -86,9 +86,12 @@ object QrCodec {
 
     fun parsePayload(raw: String): QrShareTarget? {
         val trimmed = raw.trim()
+        val lower = trimmed.lowercase(Locale.ROOT)
         return when {
             trimmed.isEmpty() -> null
-            trimmed.lowercase(Locale.ROOT).startsWith("fsend://") -> parseFsendUri(trimmed)
+            lower.startsWith("fsend://") -> parseFsendUri(trimmed)
+            lower.startsWith("https://") || lower.startsWith("http://") ->
+                parseHttpShareUri(trimmed)
             else -> parseCommandOrBareCode(trimmed)
         }
     }
@@ -121,6 +124,41 @@ object QrCodec {
         } else {
             null
         }
+    }
+
+    private fun parseHttpShareUri(uriStr: String): QrShareTarget? {
+        val parsed = runCatching { URI(uriStr) }.getOrNull()
+        val authority = parsed?.rawAuthority.orEmpty().trim()
+        if (parsed == null || parsed.host.isNullOrEmpty() || authority.isEmpty()) {
+            return null
+        }
+        val queryParams = parseQueryParams(parsed.rawQuery.orEmpty())
+        val code = extractHttpCandidates(parsed, queryParams).firstOrNull(::isPlausibleOrValidCode)
+        return if (code != null) {
+            val defaultServer =
+                if (parsed.scheme.equals("http", ignoreCase = true)) {
+                    "http://$authority"
+                } else {
+                    authority
+                }
+            val server = queryParams["server"].orEmpty().trim().ifEmpty { defaultServer }
+            QrShareTarget(code = code, server = server, localOnly = false)
+        } else {
+            null
+        }
+    }
+
+    private fun extractHttpCandidates(parsed: URI, queryParams: Map<String, String>): List<String> {
+        val out = ArrayList<String>()
+        val rawFrag = parsed.rawFragment.orEmpty().trim()
+        if (rawFrag.isNotEmpty()) {
+            parseQueryParams(rawFrag)["code"]?.takeIf(String::isNotEmpty)?.let(out::add)
+            val decodedFrag = URLDecoder.decode(rawFrag, StandardCharsets.UTF_8.name())
+            out.add(decodedFrag.trimStart('/'))
+        }
+        queryParams["code"]?.takeIf(String::isNotEmpty)?.let(out::add)
+        parsed.path.orEmpty().trim('/').takeIf(String::isNotEmpty)?.let(out::add)
+        return out.map(BridgeCodec::normalizeCode)
     }
 
     private fun parseQueryParams(rawQuery: String): Map<String, String> {

@@ -6,7 +6,7 @@ object CodeHyphenator {
     private const val GROUP_FIRST = 3
     private const val GROUP_SECOND_END = 7
     private const val MAX_CODE_CHARS = 10
-    private const val FSEND_URI_SCHEME = "fsend"
+    private val URI_PREFIXES = listOf("fsend:", "fsend/", "https:", "https/", "http:", "http/")
 
     fun format(
         raw: String,
@@ -44,9 +44,7 @@ object CodeHyphenator {
             }
         val lower = collapsed.lowercase()
         return when {
-            hasGroupHyphen &&
-                (lower.startsWith("$FSEND_URI_SCHEME:") ||
-                    lower.startsWith("$FSEND_URI_SCHEME/")) -> {
+            hasGroupHyphen && URI_PREFIXES.any(lower::startsWith) -> {
                 val adj = if (cursor > GROUP_FIRST) cursor - 1 else cursor
                 HyphenatedCode(collapsed, adj.coerceIn(0, collapsed.length))
             }
@@ -59,6 +57,7 @@ object CodeHyphenator {
         raw.contains(':') ||
             raw.contains('/') ||
             raw.contains('?') ||
+            raw.contains('#') ||
             raw.contains('=') ||
             raw.contains("--")
 

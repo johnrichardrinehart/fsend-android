@@ -134,9 +134,15 @@ internal class QrScannerDialog(
             return
         }
 
-        surfaceTexture.setDefaultBufferSize(SCAN_WIDTH, SCAN_HEIGHT)
+        val scanSize = pickAnalysisSize(manager, camId)
+        surfaceTexture.setDefaultBufferSize(scanSize.first, scanSize.second)
         val reader =
-            ImageReader.newInstance(SCAN_WIDTH, SCAN_HEIGHT, ImageFormat.YUV_420_888, MAX_IMAGES)
+            ImageReader.newInstance(
+                scanSize.first,
+                scanSize.second,
+                ImageFormat.YUV_420_888,
+                MAX_IMAGES,
+            )
         reader.setOnImageAvailableListener({ r -> inspectNextFrame(r) }, handler)
         imageReader = reader
 
@@ -252,6 +258,23 @@ internal class QrScannerDialog(
         return back ?: ids.firstOrNull()
     }
 
+    private fun pickAnalysisSize(manager: CameraManager, camId: String): Pair<Int, Int> {
+        val map =
+            runCatching {
+                    manager
+                        .getCameraCharacteristics(camId)
+                        .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                }
+                .getOrNull()
+        val sizes = map?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty()
+        val hd = sizes.firstOrNull { it.width == HD_SCAN_WIDTH && it.height == HD_SCAN_HEIGHT }
+        return if (hd != null) {
+            hd.width to hd.height
+        } else {
+            SCAN_WIDTH to SCAN_HEIGHT
+        }
+    }
+
     private fun stopCamera() {
         runCatching { captureSession?.close() }
         captureSession = null
@@ -265,6 +288,8 @@ internal class QrScannerDialog(
     }
 
     companion object {
+        private const val HD_SCAN_WIDTH = 1280
+        private const val HD_SCAN_HEIGHT = 720
         private const val SCAN_WIDTH = 640
         private const val SCAN_HEIGHT = 480
         private const val MAX_IMAGES = 2

@@ -69,6 +69,16 @@ private fun testJsonCodec() {
     assertEquals(1, offer.files.size)
     assertEquals("2.0 KiB", BridgeCodec.formatBytes(SAMPLE_KIB_BYTES))
     assertEquals("shared-file.bin", BridgeCodec.sanitizeFileName(".."))
+
+    val webTarget =
+        assertNotNull(QrCodec.parsePayload("https://fsend.johnrinehart.dev/#abc-defg-jkm"))
+    assertEquals("abc-defg-jkm", webTarget.code)
+    assertEquals("fsend.johnrinehart.dev", webTarget.server)
+    assertFalse(webTarget.localOnly)
+
+    val httpTarget = assertNotNull(QrCodec.parsePayload("http://127.0.0.1:8446/?code=abc-defg-jkm"))
+    assertEquals("abc-defg-jkm", httpTarget.code)
+    assertEquals("http://127.0.0.1:8446", httpTarget.server)
 }
 
 private fun testCodeHyphenator() {
@@ -100,6 +110,11 @@ private fun testCodeHyphenator() {
     assertEquals(HyphenatedCode("fsend:", 6), typed)
     val uri = "fsend://recv?code=abc-defg-jkm&server=fsend.johnrinehart.dev%3A443"
     assertEquals(HyphenatedCode(uri, uri.length), CodeHyphenator.format(uri, uri.length))
+    val webUrl = "https://fsend.johnrinehart.dev/#abc-defg-jkm"
+    assertEquals(
+        HyphenatedCode(webUrl, webUrl.length),
+        CodeHyphenator.format(webUrl, webUrl.length),
+    )
 }
 
 private fun stampQrCell(luma: ByteArray, dim: Int, gx: Int, gy: Int) {
@@ -131,6 +146,21 @@ private fun verifyJniQrRoundTrip() {
     assertEquals("jyw-hceh-duc", parsed.code)
     assertEquals("fsend.johnrinehart.dev:443", parsed.server)
     assertFalse(parsed.localOnly)
+
+    val webShare = "https://fsend.johnrinehart.dev/#jyw-hceh-duc"
+    val webGrid = assertNotNull(QrCodec.decodeMatrix(NativeBridge.nativeEncodeQr(webShare)))
+    val webDim = (webGrid.size + QR_TEST_QUIET * 2) * QR_TEST_SCALE
+    val webLuma = ByteArray(webDim * webDim) { LUMA_WHITE }
+    for (gy in webGrid.indices) {
+        for (gx in webGrid.indices) {
+            if (webGrid[gy][gx]) stampQrCell(webLuma, webDim, gx, gy)
+        }
+    }
+    val webDecoded = NativeBridge.nativeDecodeQrGrayscale(webLuma, webDim, webDim)
+    assertEquals(webShare, webDecoded)
+    val webParsed = assertNotNull(QrCodec.parsePayload(webDecoded))
+    assertEquals("jyw-hceh-duc", webParsed.code)
+    assertEquals("fsend.johnrinehart.dev", webParsed.server)
 }
 
 private fun pickFreeTcpPort(): Int =
